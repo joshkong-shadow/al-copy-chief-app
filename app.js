@@ -915,11 +915,12 @@ function bulkFeedbackCard(t) {
   });
   activeValidate = validate; setTimeout(validate, 0);
   return h('div', { class: 'card' }, h('h3', {}, 'Feedback'),
-    field('Your feedback on the whole document', area),
+    h('div', { class: 'lbl' }, 'Your feedback on the whole document'),
+    dockable('Your feedback', area, h('div', { class: 'wrap-row' }, btn)),
     h('div', { class: 'hint' }, 'Everything you name is addressed; everything else stays as it is. The new version appears above as the next round.'),
     h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: t.proposals, onchange: function (e) { t.proposals = e.target.checked; } }), 'Show me proposals before changing anything'),
     uploader(t, 'edited', 'Edited the Word file yourself? Upload it and every edit is kept word for word.', { button: 'Upload edited Word file', accept: '.docx', multiple: false }),
-    missing, h('div', { class: 'wrap-row' }, btn));
+    missing);
 }
 function latestCell(i) {
   const rel = treeJob(i.number);
@@ -1749,6 +1750,45 @@ function commandBox(t, label, body, after) {
     render();
   });
 }
+/* A reply box that, once you click into it, stays docked at the bottom of the screen while you scroll
+   back up to read (Josh 2026-11-30). Close it with × or Esc; sending closes it too. */
+function dockable(label, area, controls) {
+  const close = h('button', { class: 'btn2 sm dock-x', type: 'button', 'aria-label': 'Undock the reply box' }, '×');
+  const head = h('div', { class: 'dock-head' }, h('span', { class: 'b' }, label), h('span', { class: 'hint' }, 'Stays here while you scroll. Esc or × to put it back.'), close);
+  const box = h('div', { class: 'dockbox' }, head, area, controls);
+  const spot = h('div', {}, box);
+  let docked = false;
+  function place() {
+    if (!docked) return;
+    const card = spot.closest('.card') || spot;
+    const r = card.getBoundingClientRect();
+    box.style.left = Math.max(8, r.left) + 'px';
+    box.style.width = Math.min(r.width, window.innerWidth - 16) + 'px';
+  }
+  function dock() {
+    if (docked || !document.body.contains(spot)) return;
+    spot.style.minHeight = box.offsetHeight + 'px';
+    const sel = [area.selectionStart, area.selectionEnd];
+    docked = true; box.classList.add('docked'); place();
+    if (document.activeElement !== area) { area.focus(); try { area.setSelectionRange(sel[0], sel[1]); } catch (e) { } }
+    window.addEventListener('resize', place);
+  }
+  function undock() {
+    if (!docked) return;
+    docked = false; box.classList.remove('docked'); box.style.left = box.style.width = ''; spot.style.minHeight = '';
+    window.removeEventListener('resize', place);
+  }
+  // dock only after the click has finished, or the box moves out from under the mouse and loses the cursor
+  let pressing = false;
+  area.addEventListener('pointerdown', function () { pressing = true; });
+  area.addEventListener('pointerup', function () { pressing = false; setTimeout(function () { dock(); area.focus(); }, 0); });
+  area.addEventListener('focus', function () { if (!pressing) dock(); });
+  area.addEventListener('input', dock);
+  area.addEventListener('keydown', function (e) { if (e.key === 'Escape') { undock(); area.blur(); } });
+  close.addEventListener('click', undock);
+  controls.addEventListener('click', function (e) { if (e.target.closest('.btn')) setTimeout(undock, 0); });
+  return spot;
+}
 function planCard(t) {
   const area = h('textarea', { class: 'in', rows: 3, placeholder: 'Changes before it continues (optional): e.g. "I like 1, 3, 6" or "use a different creator for script 2"' });
   area.value = t.planNote || '';
@@ -1761,7 +1801,7 @@ function planCard(t) {
   });
   return h('div', { class: 'card warn' }, h('h3', {}, 'The plan, waiting for your OK'),
     t.plan ? mdBlock(t.plan) : h('div', { class: 'hint' }, 'The plan file has not arrived yet. Refresh in a minute.'),
-    field('Changes', area, { opt: '(optional)' }), h('div', { class: 'wrap-row' }, btn));
+    dockable('Your changes', area, h('div', { class: 'wrap-row' }, btn)));
 }
 function resultCard(t, open) {
   if (!t.result) return null;
@@ -1916,12 +1956,13 @@ function scriptTaskView(t, crumbs) {
       commandBox(t, 'Review request', buildRefineComment(t.general)).catch(function (e) { refineBtn.disabled = false; toast(errText(e)); });
     });
     finalBtn.addEventListener('click', function () { t.finalOpen = !t.finalOpen; render(); });
-    card.appendChild(field('General feedback on the whole script', gen));
+    card.appendChild(h('div', { class: 'lbl' }, 'General feedback on the whole script'));
+    card.appendChild(dockable('General feedback', gen, h('div', { class: 'wrap-row' }, sendBtn)));
     card.appendChild(h('div', { class: 'hint' }, 'Text you edit directly is kept exactly as you wrote it. Feedback is addressed, and only the parts you gave feedback on change.'));
     card.appendChild(h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: t.proposals, onchange: function (e) { t.proposals = e.target.checked; } }), 'Show me proposals before changing anything'));
     card.appendChild(uploader(t, 'edited', 'Edited the Word file yourself? Upload it and every edit is kept word for word.', { button: 'Upload edited Word file', accept: '.docx', multiple: false }));
     card.appendChild(missing);
-    card.appendChild(h('div', { class: 'wrap-row' }, sendBtn, refineBtn, finalBtn));
+    card.appendChild(h('div', { class: 'wrap-row' }, refineBtn, finalBtn));
     card.appendChild(h('div', { class: 'hint' }, '"This is my final" compares your final with the first cut and teaches the system what you changed. A new case needs a lead’s OK; a new principle needs Josh’s.'));
     if (t.finalOpen) {
       const note = h('textarea', { class: 'in', rows: 2, placeholder: 'Anything to know about the final (optional)', oninput: function (e) { t.finalNote = e.target.value; } });
