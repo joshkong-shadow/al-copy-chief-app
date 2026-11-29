@@ -1711,7 +1711,10 @@ async function loadTask(n) {
     if (t.decks[p]) return;
     reads.push(getText(pre + p).then(function (md) { t.decks[p] = parseDeck(md); }).catch(function () { t.decks[p] = null; }));
   });
-  if (statusOf(issue) === 'failed') reads.push(api('GET', repoPath('/issues/' + n + '/comments?per_page=100')).then(function (c) { t.lastComment = c[c.length - 1]; }).catch(function () { }));
+  if (statusOf(issue) === 'failed') reads.push(api('GET', repoPath('/issues/' + n + '/comments?per_page=100')).then(function (c) {
+    t.lastComment = c[c.length - 1];
+    t.lastCommand = c.filter(function (x) { return x.user && x.user.type !== 'Bot' && /^\/(approve|feedback|refine|final)\b/.test(x.body || ''); }).pop() || null;
+  }).catch(function () { }));
   await Promise.all(reads);
   return t;
 }
@@ -1754,8 +1757,27 @@ function briefCard(t) {
 function statusNote(t) {
   const s = statusOf(t.issue);
   if (s === 'queued' || s === 'running') return h('div', { class: 'gate' }, s === 'running' ? 'A job is working on this now. You don’t need to wait here: this page and Task overview update every 30 seconds.' : 'Waiting to start. It usually starts within a minute or two.');
-  if (s === 'failed') return h('div', { class: 'gate err' }, 'The job hit an error. ', t.lastComment ? h('div', {}, mdBlock(t.lastComment.body || '')) : 'See the last comment on the task.');
+  if (s === 'failed') return h('div', { class: 'gate err' }, 'The job hit an error. ', t.lastComment ? h('div', {}, mdBlock(t.lastComment.body || '')) : 'See the last comment on the task.',
+    h('div', { class: 'wrap-row', style: 'margin-top:10px' }, retryButton(t)));
   return null;
+}
+/* Try again: re-sends the step that failed (the last /approve, /feedback … reply, or the task itself). */
+function retryButton(t) {
+  const n = t.issue.number;
+  const btn = h('button', { class: 'btn', type: 'button' }, 'Try again');
+  btn.addEventListener('click', async function () {
+    btn.disabled = true; btn.textContent = 'Starting…';
+    try {
+      if (t.lastCommand) await api('POST', repoPath('/issues/' + n + '/comments'), { body: { body: t.lastCommand.body } });
+      else {
+        await api('DELETE', repoPath('/issues/' + n + '/labels/task')).catch(function () { });
+        await api('POST', repoPath('/issues/' + n + '/labels'), { body: { labels: ['task'] } });
+      }
+      toast('Started again. This page updates every 30 seconds.');
+      reloadTask(n);
+    } catch (e) { btn.disabled = false; btn.textContent = 'Try again'; toast(errText(e)); }
+  });
+  return [btn, h('span', { class: 'hint' }, t.lastCommand ? 'Re-sends your last reply (' + (t.lastCommand.body.split(/\s/)[0]) + ').' : 'Starts the task again from your brief.')];
 }
 function taskView(t) {
   const i = t.issue; const type = TYPE_BY_KEY[typeOf(i)] || { name: 'Task' };
