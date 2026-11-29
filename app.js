@@ -1554,8 +1554,11 @@ async function fileDate(path) { // date of the last commit that touched the file
 }
 function isOwner() { return (S.data.config.owners || []).indexOf(S.login) >= 0; }
 const KIND_TEXT = { proposal: 'Change to the shared system', memory: 'Lesson', lesson: 'Lesson for a helper agent', case: 'Script case (your final cut)', preferences: 'Preferences' };
-function learningSummary(txt, item) { // one or two plain lines: what this is
+function learningSummary(txt, item) { // the file's "In plain words" paragraph; else its description or title
   const t = String(txt || '');
+  const plain = /\*\*In plain words:\*\*\s*([^\n]+)/.exec(t);
+  if (plain) return plain[1].replace(/\*\*|`/g, '').trim();
+  if (item && /scoreboard\.csv$/i.test(item.path)) return 'Scoreboard: how much was changed between our draft and the final cut, one row per script.';
   const fm = /^---\n([\s\S]*?)\n---/.exec(t);
   const desc = fm && /^description:\s*(.+)$/m.exec(fm[1]);
   if (desc) return desc[1].trim();
@@ -1566,8 +1569,8 @@ function learningSummary(txt, item) { // one or two plain lines: what this is
 }
 function learningView(item) { // expandable, escaped view of one file
   const body = h('div', { class: 'stack-sm' });
-  const sum = h('div', { class: 'hint', style: 'margin-top:4px' }, '…');
-  getText(item.path).then(function (txt) { item.text = txt; const t = learningSummary(txt, item) || ''; sum.textContent = t.length > 240 ? t.slice(0, 237).replace(/\s+\S*$/, '') + '…' : t; }).catch(function () { sum.textContent = ''; });
+  const sum = h('div', { style: 'margin-top:6px;font-size:14px;line-height:1.5' }, '…');
+  getText(item.path).then(function (txt) { item.text = txt; const t = learningSummary(txt, item) || ''; sum.textContent = t.length > 600 ? t.slice(0, 597).replace(/\s+\S*$/, '') + '…' : t; }).catch(function () { sum.textContent = ''; });
   const d = h('details', { class: 'tile' },
     h('summary', { class: 'between' }, h('span', {}, h('span', { class: 'b' }, KIND_TEXT[item.kind] || item.kind), ' ', h('span', { class: 'hint' }, '· ' + basename(item.path).replace(/\.md$/i, '') + (item.date ? ' · ' + new Date(item.date).toLocaleDateString() : '')), sum), h('span', { class: 'hint' }, 'Read it')),
     body);
