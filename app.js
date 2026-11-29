@@ -693,7 +693,7 @@ async function jobFiles(n) {
     for (const it of items) {
       const rel = (dir ? dir + '/' : '') + it.name;
       if (it.type === 'file') out.push(rel);
-      else if (it.type === 'dir' && ((depth < 2 && /^(v\d+|scripts|docx|html|out|feedback)$/.test(it.name)) || (/^out(\/|$)/.test(dir) && depth < 3 && it.name !== 'raw'))) await walk(rel, depth + 1);
+      else if (it.type === 'dir' && ((depth < 2 && /^(v\d+|scripts|docx|html|out|feedback|decks|final)$/.test(it.name)) || (/^out(\/|$)/.test(dir) && depth < 3 && it.name !== 'raw'))) await walk(rel, depth + 1);
     }
   }
   await walk('', 0);
@@ -970,7 +970,9 @@ SCREENS.home = function () {
   });
   let body;
   // filters by kind of work, plus pins kept in this browser (Josh 2026-11-30)
-  const finished = function (i) { return i.state === 'closed' || statusOf(i) === 'done'; };
+  const hasFinal = function (i) { return (treeJob(i.number) || []).some(function (p) { return /^final\/[^/]*finalcut[^/]*\.docx$/i.test(p); }); };
+  // a script is a final cut only once you sent the final and it was captured; until then it stays in progress
+  const finished = function (i) { return typeOf(i) === 'script' ? hasFinal(i) : (i.state === 'closed' || statusOf(i) === 'done'); };
   const GROUPS = [
     ['all', 'All', function () { return true; }],
     ['pinned', 'Pinned', function (i) { return isPinned(i); }],
@@ -996,7 +998,7 @@ SCREENS.home = function () {
   const filterRow = h('div', { class: 'stack-sm' },
     h('div', { class: 'wrap-row', role: 'group', 'aria-label': 'Show only' }, GROUPS.map(function (g) {
       const n = g[0] === 'scripts' ? S.issues.filter(g[2]).length : countFor(g[2]);
-      if (g[0] !== 'all' && g[0] !== cur && !n) return null;
+      if (g[0] === 'pinned' && !n && cur !== 'pinned') return null;   // every kind of work always shows, even at 0
       return h('button', { class: 'chip', type: 'button', 'aria-pressed': cur === g[0] ? 'true' : 'false', onclick: function () { S.homeFilter = g[0]; render(); } }, g[1] + ' (' + n + ')');
     })),
     cur === 'scripts' ? h('div', { class: 'wrap-row subchips', role: 'group', 'aria-label': 'Scripts' }, [['wip', 'In progress'], ['final', 'Final cuts']].map(function (o) {
