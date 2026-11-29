@@ -951,6 +951,10 @@ async function archiveTask(i) {
     render();
   } catch (e) { toast(errText(e)); }
 }
+const LS_PINS = 'alcc.pins';
+function pinList() { try { return JSON.parse(lsGet(LS_PINS + '.' + S.repo) || '[]'); } catch (e) { return []; } }
+function isPinned(i) { return pinList().indexOf(i.number) >= 0; }
+function togglePin(i) { const l = pinList(); const k = l.indexOf(i.number); if (k >= 0) l.splice(k, 1); else l.push(i.number); lsSet(LS_PINS + '.' + S.repo, JSON.stringify(l)); }
 SCREENS.home = function () {
   const exs = S.data.examples;
   const starters = FORM_TYPES.map(function (t) {
@@ -962,19 +966,47 @@ SCREENS.home = function () {
       h('button', { class: 'btn2', type: 'button', style: 'align-self:flex-start', onclick: function () { go(t.key); } }, 'Start', h('span', { class: 'sr-only' }, ': ' + t.name)));
   });
   let body;
+  // filters by kind of work, plus pins kept in this browser (Josh 2026-11-30)
+  const GROUPS = [
+    ['all', 'All', function () { return true; }],
+    ['pinned', 'Pinned', function (i) { return isPinned(i); }],
+    ['scripts-wip', 'Scripts in progress', function (i) { return typeOf(i) === 'script' && statusOf(i) !== 'done'; }],
+    ['persona', 'Persona research', function (i) { return typeOf(i) === 'persona'; }],
+    ['angles', 'Shocking angles', function (i) { return typeOf(i) === 'angles'; }],
+    ['deep', 'Deep research', function (i) { return typeOf(i) === 'deep'; }],
+    ['scripts-done', 'Scripts written', function (i) { return typeOf(i) === 'script' && statusOf(i) === 'done'; }],
+    ['iteration', 'Script iteration', function (i) { return typeOf(i) === 'iteration'; }],
+    ['winner', 'Winner uploads', function (i) { return typeOf(i) === 'winner'; }],
+    ['launch', 'Dossiers, playbooks & listicles', function (i) { return ['dossier', 'playbook', 'listicle'].indexOf(typeOf(i)) >= 0; }]
+  ];
+  const cur = S.homeFilter || 'all';
+  const groupFn = (GROUPS.filter(function (g) { return g[0] === cur; })[0] || GROUPS[0])[2];
+  const filterRow = h('div', { class: 'wrap-row', role: 'group', 'aria-label': 'Show only' }, GROUPS.map(function (g) {
+    const n = S.issues.filter(g[2]).length;
+    if (g[0] !== 'all' && g[0] !== cur && !n) return null;
+    return h('button', { class: 'chip', type: 'button', 'aria-pressed': cur === g[0] ? 'true' : 'false', onclick: function () { S.homeFilter = g[0]; render(); } }, g[1] + ' (' + n + ')');
+  }));
+  const rows = S.issues.filter(groupFn).slice().sort(function (a, b) { return isPinned(b) - isPinned(a); });
   if (S.issuesError) body = h('div', { class: 'gate err' }, S.issuesError);
   else if (!S.issues.length) body = h('div', { class: 'empty' }, S.issuesLoaded ? 'Nothing in progress. Start a task above.' : 'Loading…');
-  else body = h('div', { class: 'tablewrap' }, h('table', { class: 'tbl' },
-    h('thead', {}, h('tr', {}, ['Task', 'Type', 'Who', 'Status', 'Latest', ''].map(function (c) { return h('th', { scope: 'col' }, c || h('span', { class: 'sr-only' }, 'Actions')); }))),
-    h('tbody', {}, S.issues.map(function (i) {
+  else if (!rows.length) body = [filterRow, h('div', { class: 'empty' }, 'Nothing here.')];
+  else body = [filterRow, h('div', { class: 'tablewrap' }, h('table', { class: 'tbl' },
+    h('thead', {}, h('tr', {}, ['', 'Task', 'Status', 'Latest', 'Type', 'Who', ''].map(function (c) { return h('th', { scope: 'col' }, c || h('span', { class: 'sr-only' }, 'Actions')); }))),
+    h('tbody', {}, rows.map(function (i) {
       const t = TYPE_BY_KEY[typeOf(i)];
-      return h('tr', {},
-        h('td', {}, taskName(i)), h('td', {}, t ? t.name : '—'), h('td', {}, i.user ? i.user.login : ''),
-        h('td', {}, pill(statusOf(i), statusText(i))), h('td', {}, latestCell(i)),
+      const st = statusOf(i);
+      const pin = isPinned(i);
+      const open = function () { location.hash = '#task/' + i.number; };
+      const lead = st === 'needs-you' ? 'Review plan' : (st === 'ready' ? 'Review' : 'Open');
+      return h('tr', { class: pin ? 'pinned' : null },
+        h('td', { class: 'pincell' }, h('button', { class: 'pinbtn', type: 'button', 'aria-pressed': pin ? 'true' : 'false', title: pin ? 'Unpin' : 'Pin to the top', onclick: function () { togglePin(i); render(); } }, pin ? '★' : '☆', h('span', { class: 'sr-only' }, (pin ? 'Unpin ' : 'Pin ') + i.title))),
+        h('td', { class: 'taskcell' }, h('a', { href: '#task/' + i.number, class: 'b' }, taskName(i)), h('div', { style: 'margin-top:8px' }, h('button', { class: st === 'needs-you' || st === 'ready' ? 'btn sm' : 'btn2 sm', type: 'button', onclick: open }, lead, h('span', { class: 'sr-only' }, ' ' + i.title)))),
+        h('td', {}, pill(st, statusText(i))),
+        h('td', { class: 'latestcell' }, latestCell(i)),
+        h('td', {}, t ? t.name : '—'), h('td', {}, i.user ? i.user.login : ''),
         h('td', { class: 'actions' },
-          h('button', { class: 'btn2', type: 'button', onclick: function () { location.hash = '#task/' + i.number; } }, 'Open', h('span', { class: 'sr-only' }, ' ' + i.title)),
-          h('button', { class: 'btn2', type: 'button', onclick: function () { archiveTask(i); } }, 'Archive', h('span', { class: 'sr-only' }, ' ' + i.title))));
-    }))));
+          h('button', { class: 'btn2 sm', type: 'button', onclick: function () { archiveTask(i); } }, 'Archive', h('span', { class: 'sr-only' }, ' ' + i.title))));
+    })))) ];
   return [
     header('Task overview', ['Start something new, or pick up work in progress. Not sure where to start? See ', h('a', { href: '#how' }, 'How it works'), '.']),
     h('div', { class: 'card' }, h('h3', {}, 'Start a new task'), h('div', { class: 'grid-start' }, starters)),

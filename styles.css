@@ -54,7 +54,7 @@ textarea.in { resize: vertical; line-height: 1.5; }
 .btn:hover:not(:disabled) { background: var(--accent-hi); }
 .btn2 { background: transparent; color: var(--text); border: 1px solid var(--line4); border-radius: 8px; font: 500 14px Inter, system-ui, sans-serif; padding: 10px 14px; cursor: pointer; min-height: 44px; }
 .btn2:hover:not(:disabled) { border-color: var(--accent); }
-.btn2.sm { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+.btn2.sm, .btn.sm { min-height: 36px; padding: 6px 12px; font-size: 13px; }
 .btn2.xs { min-height: 32px; padding: 4px 10px; font-size: 12px; }
 .btn:disabled, .btn2:disabled { opacity: .5; cursor: not-allowed; }
 .gate { background: #1d1a12; border: 1px solid #5a4520; border-radius: 10px; padding: 14px 16px; font-size: 13px; color: #f3d9a8; line-height: 1.5; }
@@ -185,3 +185,13 @@ details.tile[open] > summary .hint:last-child { color: var(--accent); }
 .dockbox.docked .dock-head { display: flex; }
 .dockbox.docked textarea { max-height: 32vh; }
 .dock-x { min-height: 32px; padding: 4px 10px; }
+
+/* Task overview: pins */
+.tbl td.pincell { width: 28px; padding-right: 0; }
+.pinbtn { background: none; border: 0; color: var(--text3); font-size: 18px; cursor: pointer; min-width: 32px; min-height: 32px; border-radius: 6px; }
+.pinbtn[aria-pressed="true"] { color: #e8a04a; }
+.tbl tr.pinned td { background: rgba(232,160,74,.05); }
+.tbl td.actions .btn.sm { margin-right: 6px; }
+.tbl td.taskcell { min-width: 220px; }
+.tbl td.latestcell { min-width: 150px; }
+.tbl td.latestcell .btn { margin: 0 6px 6px 0; }
