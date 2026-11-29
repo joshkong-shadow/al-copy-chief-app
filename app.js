@@ -1851,7 +1851,7 @@ function dockable(label, area, controls) {
   controls.addEventListener('click', function (e) { if (e.target.closest('.btn')) setTimeout(undock, 0); });
   return spot;
 }
-function planCard(t) {
+function planCard(t, afterDraft) {
   const area = h('textarea', { class: 'in', rows: 3, placeholder: 'Changes before it continues (optional): e.g. "I like 1, 3, 6" or "use a different creator for script 2"' });
   area.value = t.planNote || '';
   const btn = h('button', { class: 'btn', type: 'button' }, t.planNote ? 'Send changes and continue' : 'Approve and continue');
@@ -1861,8 +1861,9 @@ function planCard(t) {
     commandBox(t, 'Approval', buildApproveComment(area.value), function () { t.planNote = ''; })
       .catch(function (e) { btn.disabled = false; btn.textContent = 'Approve and continue'; toast(errText(e)); });
   });
-  return h('div', { class: 'card warn' }, h('h3', {}, 'The plan, waiting for your OK'),
-    t.plan ? mdBlock(t.plan) : h('div', { class: 'hint' }, 'The plan file has not arrived yet. Refresh in a minute.'),
+  return h('div', { class: 'card warn' }, h('h3', {}, afterDraft ? 'Approve the draft above, or ask for changes' : 'The plan, waiting for your OK'),
+    afterDraft ? (t.plan ? h('details', { open: /\?/.test(t.plan) ? true : null }, h('summary', { class: 'hint' }, 'The job’s summary and questions'), mdBlock(t.plan)) : null)
+      : (t.plan ? mdBlock(t.plan) : h('div', { class: 'hint' }, 'The plan file has not arrived yet. Refresh in a minute.')),
     dockable('Your changes', area, h('div', { class: 'wrap-row' }, btn)));
 }
 function resultCard(t, open) {
@@ -1981,7 +1982,7 @@ function cleanDeck(md, showNotes) {
     .replace(/\s*¶\s*/g, '\n\n')
     .replace(/\n(?!\n)/g, '\n\n');   // every line its own paragraph (labels like DEK and NARRATIVE stay apart)
 }
-function deliverableCard(t, d) {
+function deliverableCard(t, d, proposed) {
   t.docTexts = t.docTexts || {};
   if (!t.changeCtxFor || t.changeCtxFor !== d.label) {
     t.changeCtxFor = d.label; t.changeCtx = null;
@@ -2018,7 +2019,7 @@ function deliverableCard(t, d) {
   draw();
   const isDeck = d.md.some(function (p) { return /\/decks\//.test(p); });
   return h('div', { class: 'card' },
-    h('div', { class: 'between' }, h('div', {}, h('h3', {}, d.label), d.sub ? h('div', { class: 'hint' }, d.sub) : null),
+    h('div', { class: 'between' }, h('div', {}, h('h3', {}, d.label, proposed ? h('span', { class: 'pill orange', style: 'margin-left:8px' }, 'Proposed · waiting for your OK') : null), d.sub ? h('div', { class: 'hint' }, proposed ? 'The full page with the proposed changes. Orange notes show what changed and your feedback.' : d.sub) : null),
       h('div', { class: 'wrap-row' }, d.docx.map(function (p) {
         return h('button', { class: 'btn', type: 'button', onclick: function () { downloadRepoFile(t.pre + p); } }, d.docx.length > 1 ? 'Download ' + docLabel(p) + (/(^|\/)proposed\//.test(p) ? ' (preview, not live yet)' : '') : 'Download (Word)', h('span', { class: 'sr-only' }, ' ' + basename(p)));
       }))),
@@ -2032,11 +2033,14 @@ function taskView(t) {
   const s = statusOf(i);
   const out = outDocs(t.rel);
   const d = deliverables(t.rel);
+  // a proposal that came as a full new version (Draft 2+ or a feedback round) is shown in full, OK box after it
+  const proposal = s === 'needs-you' && (d.k > 1 || d.round > 0) && (d.docx.length || d.md.length);
   return [
     h('div', { class: 'head' }, crumbs, h('h2', {}, taskName(i)), h('div', { class: 'hint lead' }, pill(s, statusText(i)), ' · started by ' + (i.user ? i.user.login : '?') + ' · #' + i.number)),
     statusNote(t),
-    s === 'needs-you' ? planCard(t) : null,
-    d.docx.length || d.md.length ? deliverableCard(t, d) : (out.length ? downloadCard(t, out) : null),
+    s === 'needs-you' && !proposal ? planCard(t) : null,
+    d.docx.length || d.md.length ? deliverableCard(t, d, proposal) : (out.length ? downloadCard(t, out) : null),
+    proposal ? planCard(t, true) : null,
     (d.docx.length || d.md.length || out.length) && (s === 'done' || s === 'ready') && BULK_FEEDBACK_TYPES.indexOf(typeOf(i)) >= 0 ? bulkFeedbackCard(t) : null,
     resultCard(t, s === 'failed'),
     briefCard(t)
@@ -2058,7 +2062,8 @@ function scriptTaskView(t, crumbs) {
   sub.push('started by ' + (i.user ? i.user.login : '?'));
   const out = [h('div', { class: 'head' }, crumbs, h('h2', {}, taskName(i)), h('div', { class: 'hint lead' }, pill(s, statusText(i)), ' · ' + sub.join(' · ')))];
   out.push(statusNote(t));
-  if (s === 'needs-you') out.push(planCard(t));
+  const planLater = s === 'needs-you' && v && t.versions.length > 1;   // a proposal that is a full new version
+  if (s === 'needs-you' && !planLater) out.push(planCard(t));
   if (!v) { out.push(resultCard(t, true), briefCard(t)); return out; }
 
   const canSend = s === 'ready';
@@ -2191,6 +2196,7 @@ function scriptTaskView(t, crumbs) {
             h('td', {}, rc ? dlLink(pre + rc, 'Review Cut (Word)') : '—'));
         }))))));
   }
+  if (planLater) out.push(planCard(t, true));
   out.push(resultCard(t, false), briefCard(t));
   return out;
 }
