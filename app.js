@@ -1519,6 +1519,7 @@ SCREENS.context = function () {
 
 /* ---------- learnings (protocol §6: per person; owners promote) ---------- */
 function learningKind(rel) { // rel: path inside profiles/<login>/
+  if (/^memory\/(MEMORY|reflection-log|scratch)\.md$/i.test(rel)) return ''; // index and logs: bookkeeping, not a learning
   if (/^memory\/[^/]+\.md$/i.test(rel)) return 'memory';
   if (/^agent-memory\/[^/]+$/.test(rel)) return 'lesson';
   if (/^casebook\/(cases\/)?[^/]+$/.test(rel)) return 'case';
@@ -1552,15 +1553,28 @@ async function fileDate(path) { // date of the last commit that touched the file
   return fileDates[path];
 }
 function isOwner() { return (S.data.config.owners || []).indexOf(S.login) >= 0; }
+const KIND_TEXT = { proposal: 'Change to the shared system', memory: 'Lesson', lesson: 'Lesson for a helper agent', case: 'Script case (your final cut)', preferences: 'Preferences' };
+function learningSummary(txt, item) { // one or two plain lines: what this is
+  const t = String(txt || '');
+  const fm = /^---\n([\s\S]*?)\n---/.exec(t);
+  const desc = fm && /^description:\s*(.+)$/m.exec(fm[1]);
+  if (desc) return desc[1].trim();
+  const title = (/^#\s+(?:Proposal:\s*)?(.+)$/m.exec(t) || [])[1] || '';
+  const what = (/^\*\*What:\*\*\s*(.+)$/m.exec(t) || [])[1] || '';
+  const first = t.replace(/^---[\s\S]*?---/, '').split('\n').map(function (x) { return x.replace(/^[#>*\s-]+/, '').trim(); }).filter(Boolean)[0] || '';
+  return [title || first, what].filter(Boolean).join(' — ').replace(/\*\*|`/g, '');
+}
 function learningView(item) { // expandable, escaped view of one file
   const body = h('div', { class: 'stack-sm' });
+  const sum = h('div', { class: 'hint', style: 'margin-top:4px' }, '…');
+  getText(item.path).then(function (txt) { item.text = txt; const t = learningSummary(txt, item) || ''; sum.textContent = t.length > 240 ? t.slice(0, 237).replace(/\s+\S*$/, '') + '…' : t; }).catch(function () { sum.textContent = ''; });
   const d = h('details', { class: 'tile' },
-    h('summary', { class: 'between' }, h('span', {}, h('span', { class: 'b' }, basename(item.path)), ' ', h('span', { class: 'hint' }, '· ' + item.kind + (item.date ? ' · ' + new Date(item.date).toLocaleDateString() : ''))), h('span', { class: 'hint' }, 'View')),
+    h('summary', { class: 'between' }, h('span', {}, h('span', { class: 'b' }, KIND_TEXT[item.kind] || item.kind), ' ', h('span', { class: 'hint' }, '· ' + basename(item.path).replace(/\.md$/i, '') + (item.date ? ' · ' + new Date(item.date).toLocaleDateString() : '')), sum), h('span', { class: 'hint' }, 'Read it')),
     body);
   d.addEventListener('toggle', function () {
     if (!d.open || body.childNodes.length) return;
     body.appendChild(h('div', { class: 'empty' }, 'Loading…'));
-    getText(item.path).then(function (txt) {
+    (item.text != null ? Promise.resolve(item.text) : getText(item.path)).then(function (txt) {
       body.replaceChildren(/\.md$/i.test(item.path) ? mdBlock(txt) : h('pre', { class: 'md-pre' }, txt));
     }).catch(function (e) { body.replaceChildren(h('div', { class: 'gate err' }, errText(e))); });
   });
@@ -1660,7 +1674,8 @@ SCREENS.team = function () {
     if (seq !== renderSeq) return;
     const groups = {};
     items.forEach(function (x) { (groups[x.login] = groups[x.login] || []).push(x); });
-    Object.keys(groups).forEach(function (l) { groups[l].sort(function (a, b) { return b.date - a.date; }); });
+    const RANK = { proposal: 0, memory: 1, lesson: 2, case: 3, preferences: 4 };
+    Object.keys(groups).forEach(function (l) { groups[l].sort(function (a, b) { return (RANK[a.kind] - RANK[b.kind]) || (b.date - a.date); }); });
     const order = Object.keys(groups).sort(function (a, b) { return groups[b][0].date - groups[a][0].date; });
     function draw() {
       if (!order.some(function (l) { return groups[l].length; })) { box.replaceChildren(h('div', { class: 'empty' }, 'No learnings or proposals to review.')); return; }
@@ -1682,7 +1697,7 @@ SCREENS.team = function () {
     }
     draw();
   })().catch(function (e) { if (seq === renderSeq) box.replaceChildren(h('div', { class: 'gate err' }, errText(e))); });
-  return [header('Team learnings', 'Every person’s learnings and proposals, newest first. Promote what should apply to everyone; dismiss what should not.'), box];
+  return [header('Team learnings', 'Everything each person’s tasks have learned. It already applies to that person’s own tasks. Promote to core makes it apply to everyone; Dismiss takes it off this list (it stays in their profile). Changes to the shared system are listed first.'), box];
 };
 
 /* ---------- Task page ---------- */
