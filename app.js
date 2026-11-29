@@ -879,7 +879,7 @@ function outDocs(rel) {
 function latestRound(rel) {
   let k = 0; rel.forEach(function (p) { const m = /^out\/r(\d+)\//.exec(p); if (m && +m[1] > k) k = +m[1]; }); return k;
 }
-const BULK_FEEDBACK_TYPES = ['dossier', 'playbook'];
+const BULK_FEEDBACK_TYPES = ['dossier', 'playbook', 'listicle', 'persona', 'deep', 'angles', 'iteration', 'winner'];
 function docLabel(p) { return basename(p).replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '); }
 function downloadCard(t, out) {
   const round = latestRound(t.rel);
@@ -1838,7 +1838,7 @@ function planCard(t) {
 function resultCard(t, open) {
   if (!t.result) return null;
   const r = splitResult(t.result);
-  return h('details', { class: 'card', open: open ? true : null }, h('summary', {}, h('span', { class: 'b', style: 'font-size:14px' }, 'The job’s report' + (r.status ? ' · ' + r.status : ''))), mdBlock(r.body));
+  return h('details', { class: 'card', open: open ? true : null }, h('summary', {}, h('span', { class: 'b', style: 'font-size:14px' }, 'What the job did, and its questions' + (r.status ? ' · ' + r.status : ''))), mdBlock(r.body));
 }
 function briefCard(t) {
   const b = parseIssueBody(t.issue.body);
@@ -1871,19 +1871,79 @@ function retryButton(t) {
   });
   return [btn, h('span', { class: 'hint' }, t.lastCommand ? 'Re-sends your last reply (' + (t.lastCommand.body.split(/\s/)[0]) + ').' : 'Starts the task again from your brief.')];
 }
+/* The deliverable of a non-script task, shown on its page first (Josh 2026-11-30: "the exact final output
+ * arranged cleanly first thing here", Word downloads only). Versioned tasks (v1/, v2/ …) show the latest
+ * draft; one-shot tasks show out/ (latest feedback round). */
+function deliverables(rel) {
+  const skip = /(^|\/)(raw|data|_work|tool-results|assets|moments|pdf-out|html)\//i;
+  const notDoc = /(^|\/)(PLAN|RESULT|README|APPROVAL)\.md$/i;
+  let k = 0; rel.forEach(function (p) { const m = /^v(\d+)\//.exec(p); if (m && +m[1] > k) k = +m[1]; });
+  if (k) {
+    const inV = rel.filter(function (p) { return p.indexOf('v' + k + '/') === 0 && !skip.test(p); });
+    const decks = inV.filter(function (p) { return /^v\d+\/decks\/[^/]+\.md$/i.test(p); });
+    return { k: k, label: 'Draft ' + k, sub: k === 1 ? 'The first full write-up, from your approved plan and your notes on it.' : 'Rewritten after your feedback round ' + (k - 1) + '.',
+      docx: inV.filter(function (p) { return /\.docx$/i.test(p); }),
+      md: decks.length ? decks : inV.filter(function (p) { return /\.md$/i.test(p) && !notDoc.test(p) && p.split('/').length === 2; }) };
+  }
+  const out = rel.filter(function (p) { return /^out\//.test(p) && !skip.test(p); });
+  const r = latestRound(rel);
+  const cur = r ? out.filter(function (p) { return p.indexOf('out/r' + r + '/') === 0; }) : out.filter(function (p) { return !/^out\/r\d+\//.test(p); });
+  const docx = cur.filter(function (p) { return /\.docx$/i.test(p); });
+  const stems = docx.map(function (p) { return p.replace(/\.docx$/i, ''); });
+  const md = cur.filter(function (p) { return /\.md$/i.test(p) && !notDoc.test(p) && (!stems.length || stems.indexOf(p.replace(/\.md$/i, '')) >= 0); });
+  return { k: 0, label: r ? 'Round ' + r : 'Your document', sub: r ? 'Rewritten after your feedback.' : '', docx: docx, md: md.filter(function (p) { return !/(^|\/)proposed\//.test(p); }) };
+}
+/* a listicle deck, cleaned for reading: page copy only; designer and internal notes behind a switch */
+function cleanDeck(md, showNotes) {
+  if (!/^## REASON \d/m.test(md)) return md;
+  let body = md.replace(/^[\s\S]*?(?=^## ABOVE THE FOLD)/m, '');
+  if (!showNotes) body = body.replace(/^## COMPLIANCE NOTES[\s\S]*$/m, '')
+    .split('\n').filter(function (l) { return !/^\*\*(WHY THIS WORKS|VISUAL):\*\*/.test(l); }).join('\n');
+  return body.replace(/^## ABOVE THE FOLD/m, '## The top of the page').replace(/^## REASON (\d+)/gm, '## Reason $1')
+    .replace(/^\*\*HEADLINE:\*\*\s*(.+)$/gm, '### $1').replace(/^\*\*BODY:\*\*\s*/gm, '')
+    .replace(/^\*\*PILL:\*\*\s*(.+)$/gm, '> $1')
+    .replace(/^\*\*H1:\*\*\s*(.+)$/gm, function (m, x) { return x.split(/\s*\|\|\s*/).map(function (y) { return '# ' + y; }).join('\n'); })
+    .replace(/\s*¶\s*/g, '\n\n')
+    .replace(/\n(?!\n)/g, '\n\n');   // every line its own paragraph (labels like DEK and NARRATIVE stay apart)
+}
+function deliverableCard(t, d) {
+  t.docTexts = t.docTexts || {};
+  const reading = h('div', { class: 'stack' });
+  const sw = h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!t.showNotes, onchange: function (e) { t.showNotes = e.target.checked; draw(); } }), 'Show designer and internal notes');
+  function draw() {
+    setKids(reading, d.md.map(function (p) {
+      const txt = t.docTexts[p];
+      return txt == null ? h('div', { class: 'empty' }, 'Loading…') : h('div', { class: /^## REASON \d/m.test(txt) ? 'deckview' : '' }, mdBlock(cleanDeck(txt, t.showNotes)));
+    }));
+  }
+  d.md.forEach(function (p) {
+    if (t.docTexts[p] != null) return;
+    getText(t.pre + p).then(function (x) { t.docTexts[p] = x; draw(); }).catch(function () { t.docTexts[p] = ''; draw(); });
+  });
+  draw();
+  const isDeck = d.md.some(function (p) { return /\/decks\//.test(p); });
+  return h('div', { class: 'card' },
+    h('div', { class: 'between' }, h('div', {}, h('h3', {}, d.label), d.sub ? h('div', { class: 'hint' }, d.sub) : null),
+      h('div', { class: 'wrap-row' }, d.docx.map(function (p) {
+        return h('button', { class: 'btn', type: 'button', onclick: function () { downloadRepoFile(t.pre + p); } }, d.docx.length > 1 ? 'Download ' + docLabel(p) + (/(^|\/)proposed\//.test(p) ? ' (preview, not live yet)' : '') : 'Download (Word)', h('span', { class: 'sr-only' }, ' ' + basename(p)));
+      }))),
+    isDeck ? sw : null,
+    d.md.length ? reading : h('div', { class: 'hint' }, 'Download the Word file to read it.'));
+}
 function taskView(t) {
   const i = t.issue; const type = TYPE_BY_KEY[typeOf(i)] || { name: 'Task' };
   const crumbs = h('div', { class: 'crumbs' }, h('a', { href: '#home' }, 'Task overview'), ' / ' + type.name);
   if (typeOf(i) === 'script') return scriptTaskView(t, crumbs);
   const s = statusOf(i);
   const out = outDocs(t.rel);
+  const d = deliverables(t.rel);
   return [
     h('div', { class: 'head' }, crumbs, h('h2', {}, taskName(i)), h('div', { class: 'hint lead' }, pill(s, statusText(i)), ' · started by ' + (i.user ? i.user.login : '?') + ' · #' + i.number)),
     statusNote(t),
     s === 'needs-you' ? planCard(t) : null,
-    out.length ? downloadCard(t, out) : null,
-    out.length && (s === 'done' || s === 'ready') && BULK_FEEDBACK_TYPES.indexOf(typeOf(i)) >= 0 ? bulkFeedbackCard(t) : null,
-    resultCard(t, s === 'done' || s === 'failed'),
+    d.docx.length || d.md.length ? deliverableCard(t, d) : (out.length ? downloadCard(t, out) : null),
+    (d.docx.length || d.md.length || out.length) && (s === 'done' || s === 'ready') && BULK_FEEDBACK_TYPES.indexOf(typeOf(i)) >= 0 ? bulkFeedbackCard(t) : null,
+    resultCard(t, s === 'failed'),
     briefCard(t)
   ];
 }
