@@ -887,7 +887,9 @@ function downloadCard(t, out) {
     h('div', { class: 'between' }, h('h3', {}, 'Download'), round ? h('span', { class: 'pill orange' }, 'Round ' + round + ' · after your feedback') : null),
     out.map(function (p) {
       const word = /\.docx$/i.test(p);
-      return h('div', { class: 'file solid' }, h('span', {}, docLabel(p), ' ', h('span', { class: 'hint' }, '· ' + p.split('.').pop().toUpperCase())),
+      const prop = /(^|\/)proposed\//.test(p);
+      return h('div', { class: 'file solid' }, h('span', {}, docLabel(p), ' ', h('span', { class: 'hint' }, '· ' + p.split('.').pop().toUpperCase()),
+          prop ? h('div', { class: 'hint' }, h('span', { class: 'pill orange' }, 'Preview · not live yet'), ' What the shared file would look like. It changes for everyone only when an owner promotes the proposal in ', isOwner() ? h('a', { href: '#team' }, 'Team learnings') : 'Team learnings', '.') : null),
         h('button', { class: word ? 'btn' : 'btn2', type: 'button', onclick: function () { downloadRepoFile(t.pre + p); } }, word ? 'Download (Word)' : 'Download', h('span', { class: 'sr-only' }, ' ' + basename(p))));
     }));
 }
