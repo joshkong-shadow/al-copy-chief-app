@@ -202,3 +202,5 @@ details.tile[open] > summary .hint:last-child { color: var(--accent); }
 .deckview .md h4 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #e8a04a; margin: 28px 0 4px; }
 .deckview .md h5 { font-size: 18px; line-height: 1.35; color: var(--text); margin: 0 0 8px; }
 .deckview .md blockquote { font-size: 13px; }
+.subchips { padding-left: 12px; border-left: 2px solid var(--line3); }
+.chip.sm { min-height: 34px; padding: 6px 12px; font-size: 13px; }

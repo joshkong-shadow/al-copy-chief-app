@@ -658,7 +658,7 @@ function exField(type, key) { const f = ex(type).fields || {}; return f[key] || 
 
 async function refreshTasks() {
   try {
-    const list = await api('GET', repoPath('/issues?labels=task&state=open&per_page=100&sort=updated'));
+    const list = await api('GET', repoPath('/issues?labels=task&state=all&per_page=100&sort=updated'));
     S.issues = list.filter(function (i) { return !i.pull_request && labelNames(i).indexOf('archived') < 0; });
     S.issuesLoaded = true; S.issuesError = '';
   } catch (e) { S.issuesError = errText(e); }
@@ -928,11 +928,14 @@ function latestCell(i) {
   if (!rel) return '—';
   const pre = 'jobs/issue-' + i.number + '/';
   if (typeOf(i) === 'script') {
+    const finals = rel.filter(function (p) { return /^final\/[^/]*finalcut[^/]*\.docx$/i.test(p); });
+    if (finals.length) return h('div', { class: 'stack-sm' }, finals.map(function (p) { return dlLink(pre + p, 'Final cut' + (finals.length > 1 ? ' · ' + docLabel(p).replace(/^AlphaLion\s+/i, '').replace(/\s*FinalCut.*$/i, '') : '') + ' (Word)'); }));
     const vs = versionsFrom(rel);
     if (vs.length) {
       const v = vs[vs.length - 1];
-      const rc = v.docx.filter(function (p) { return /reviewcut/i.test(p); })[0] || v.docx[0];
-      if (rc) return dlLink(pre + rc, 'Review Cut v' + v.k + ' (Word)');
+      const rcs = v.docx.filter(function (p) { return /reviewcut/i.test(p); });
+      const list = rcs.length ? rcs : v.docx.slice(0, 1);
+      if (list.length) return h('div', { class: 'stack-sm' }, list.map(function (p) { return dlLink(pre + p, (list.length > 1 ? docLabel(p).replace(/^AlphaLion\s+/i, '').replace(/\s*ReviewCut.*$/i, '') + ' · ' : '') + 'latest cut, v' + v.k + ' (Word)'); }));
     }
   }
   const out = outDocs(rel);
@@ -967,26 +970,40 @@ SCREENS.home = function () {
   });
   let body;
   // filters by kind of work, plus pins kept in this browser (Josh 2026-11-30)
+  const finished = function (i) { return i.state === 'closed' || statusOf(i) === 'done'; };
   const GROUPS = [
     ['all', 'All', function () { return true; }],
     ['pinned', 'Pinned', function (i) { return isPinned(i); }],
-    ['scripts-wip', 'Scripts in progress', function (i) { return typeOf(i) === 'script' && statusOf(i) !== 'done'; }],
+    ['scripts', 'Scripts', function (i) { return typeOf(i) === 'script'; }],
     ['persona', 'Persona research', function (i) { return typeOf(i) === 'persona'; }],
     ['angles', 'Shocking angles', function (i) { return typeOf(i) === 'angles'; }],
     ['deep', 'Deep research', function (i) { return typeOf(i) === 'deep'; }],
-    ['scripts-done', 'Scripts written', function (i) { return typeOf(i) === 'script' && statusOf(i) === 'done'; }],
     ['iteration', 'Script iteration', function (i) { return typeOf(i) === 'iteration'; }],
     ['winner', 'Winner uploads', function (i) { return typeOf(i) === 'winner'; }],
     ['launch', 'Dossiers, playbooks & listicles', function (i) { return ['dossier', 'playbook', 'listicle'].indexOf(typeOf(i)) >= 0; }]
   ];
   const cur = S.homeFilter || 'all';
+  const sub = S.scriptSub || 'wip';
+  const showDone = !!S.showFinished;
   const groupFn = (GROUPS.filter(function (g) { return g[0] === cur; })[0] || GROUPS[0])[2];
-  const filterRow = h('div', { class: 'wrap-row', role: 'group', 'aria-label': 'Show only' }, GROUPS.map(function (g) {
-    const n = S.issues.filter(g[2]).length;
-    if (g[0] !== 'all' && g[0] !== cur && !n) return null;
-    return h('button', { class: 'chip', type: 'button', 'aria-pressed': cur === g[0] ? 'true' : 'false', onclick: function () { S.homeFilter = g[0]; render(); } }, g[1] + ' (' + n + ')');
-  }));
-  const rows = S.issues.filter(groupFn).slice().sort(function (a, b) { return isPinned(b) - isPinned(a); });
+  // Scripts has its own switch: in progress (latest cut) or final cuts; elsewhere finished tasks show only when asked
+  const visible = function (i) {
+    if (!groupFn(i)) return false;
+    if (cur === 'scripts') return sub === 'final' ? finished(i) : !finished(i);
+    return showDone || !finished(i);
+  };
+  const countFor = function (fn) { return S.issues.filter(function (i) { return fn(i) && (showDone || !finished(i)); }).length; };
+  const filterRow = h('div', { class: 'stack-sm' },
+    h('div', { class: 'wrap-row', role: 'group', 'aria-label': 'Show only' }, GROUPS.map(function (g) {
+      const n = g[0] === 'scripts' ? S.issues.filter(g[2]).length : countFor(g[2]);
+      if (g[0] !== 'all' && g[0] !== cur && !n) return null;
+      return h('button', { class: 'chip', type: 'button', 'aria-pressed': cur === g[0] ? 'true' : 'false', onclick: function () { S.homeFilter = g[0]; render(); } }, g[1] + ' (' + n + ')');
+    })),
+    cur === 'scripts' ? h('div', { class: 'wrap-row subchips', role: 'group', 'aria-label': 'Scripts' }, [['wip', 'In progress'], ['final', 'Final cuts']].map(function (o) {
+      const n = S.issues.filter(function (i) { return typeOf(i) === 'script' && (o[0] === 'final' ? finished(i) : !finished(i)); }).length;
+      return h('button', { class: 'chip sm', type: 'button', 'aria-pressed': sub === o[0] ? 'true' : 'false', onclick: function () { S.scriptSub = o[0]; render(); } }, o[1] + ' (' + n + ')');
+    })) : h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: showDone, onchange: function (e) { S.showFinished = e.target.checked; render(); } }), 'Show finished tasks'));
+  const rows = S.issues.filter(visible).slice().sort(function (a, b) { return isPinned(b) - isPinned(a); });
   if (S.issuesError) body = h('div', { class: 'gate err' }, S.issuesError);
   else if (!S.issues.length) body = h('div', { class: 'empty' }, S.issuesLoaded ? 'Nothing in progress. Start a task above.' : 'Loading…');
   else if (!rows.length) body = [filterRow, h('div', { class: 'empty' }, 'Nothing here.')];
