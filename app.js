@@ -1113,13 +1113,25 @@ function researchPicker(st, key, placeholder) {
   const q = h('input', { class: 'in', placeholder: placeholder, 'aria-label': 'Search saved research', value: st[key + 'Q'] || '' });
   const list = h('div', { class: 'stack-sm' });
   const note = h('div', { class: 'hint' });
+  const kindRow = h('div', { class: 'wrap-row', role: 'group', 'aria-label': 'Show only' });
+  const KINDS = [['deep research', 'Deep research'], ['persona research', 'Persona research'], ['shocking angles', 'Shocking angles'], ['scripts', 'Scripts'], ['winner analysis', 'Winner analysis'], ['listicle', 'Listicles'], ['product dossier', 'Dossiers'], ['playbook', 'Playbooks'], ['context upload', 'Uploads'], ['reference', 'Other']];
+  function drawKinds() {
+    const have = {}; (S.data.index || []).forEach(function (r) { have[r.kind] = (have[r.kind] || 0) + 1; });
+    const opts = [['', 'All']].concat(KINDS.filter(function (k) { return have[k[0]]; }));
+    setKids(kindRow, opts.map(function (op) {
+      return h('button', { class: 'chip', type: 'button', 'aria-pressed': (st[key + 'K'] || '') === op[0] ? 'true' : 'false',
+        onclick: function () { st[key + 'K'] = op[0]; drawKinds(); draw(); } }, op[1] + (op[0] ? ' (' + have[op[0]] + ')' : ''));
+    }));
+  }
   function draw() {
     const words = (st[key + 'Q'] || '').toLowerCase().split(/\s+/).filter(Boolean);
     const idx = S.data.index || [];
     const prod = st.product;
+    const kf = st[key + 'K'] || '';
     const sel = idx.filter(function (r) { return st[key].indexOf(r.path) >= 0; });
     const hits = idx.filter(function (r) {
       if (st[key].indexOf(r.path) >= 0) return false;
+      if (kf && r.kind !== kf) return false;
       const hay = (r.name + ' ' + r.kind + ' ' + r.product + ' ' + r.path).toLowerCase();
       return words.every(function (w) { return hay.indexOf(w) >= 0; });
     }).sort(function (a, b) { return ((b.product === prod) - (a.product === prod)) || String(b.date).localeCompare(String(a.date)); });
@@ -1133,8 +1145,8 @@ function researchPicker(st, key, placeholder) {
     note.textContent = !idx.length ? 'No saved research loaded.' : hits.length > shown.length ? 'Showing ' + shown.length + ' of ' + hits.length + '. Type to narrow the list.' : (hits.length ? '' : 'Nothing matches.') + (sel.length ? ' ' + sel.length + ' picked.' : '');
   }
   q.addEventListener('input', function () { st[key + 'Q'] = q.value; draw(); });
-  draw();
-  return [q, list, note];
+  drawKinds(); draw();
+  return [kindRow, q, list, note];
 }
 
 /* the submit footer + "Missing before you can submit" check */
