@@ -1783,6 +1783,17 @@ async function loadTask(n) {
     if (t.decks[p]) return;
     reads.push(getText(pre + p).then(function (md) { t.decks[p] = parseDeck(md); }).catch(function () { t.decks[p] = null; }));
   });
+  if (latest && latest.k > 1) reads.push(loadChangeCtx(t, 'v' + latest.k + '/', null, latest.k - 1, 'v' + (latest.k - 1), 'feedback/r' + (latest.k - 1) + '.md').then(function (c) {
+    c.prevParts = {};
+    const prevScripts = rel.filter(function (p) { return new RegExp('^v' + (latest.k - 1) + '/scripts/[^/]+\\.md$').test(p); });
+    const curScripts = latest.scripts.slice();
+    return Promise.all(prevScripts.map(function (p, idx) { return getText(pre + p).then(function (md) {
+      // match by file name; when a version renamed its file, match by position instead
+      const same = curScripts.filter(function (q) { return basename(q) === basename(p); })[0];
+      const target = same || (prevScripts.length === curScripts.length ? curScripts[idx] : null);
+      const dk = parseDeck(md); if (dk && target) dk.parts.forEach(function (x) { c.prevParts[target.replace(/^v\d+\//, '') + '|' + x.label] = x.text; });
+    }).catch(function () { }); })).then(function () { t.scriptCtx = c; });
+  }));
   if (statusOf(issue) === 'failed') reads.push(api('GET', repoPath('/issues/' + n + '/comments?per_page=100')).then(function (c) {
     t.lastComment = c[c.length - 1];
     t.lastCommand = c.filter(function (x) { return x.user && x.user.type !== 'Bot' && /^\/(approve|feedback|refine|final)\b/.test(x.body || ''); }).pop() || null;
@@ -1893,6 +1904,51 @@ function retryButton(t) {
 /* The deliverable of a non-script task, shown on its page first (Josh 2026-11-30: "the exact final output
  * arranged cleanly first thing here", Word downloads only). Versioned tasks (v1/, v2/ …) show the latest
  * draft; one-shot tasks show out/ (latest feedback round). */
+/* ---------- what changed since the last round (Josh 2026-11-30) ----------
+ * Under each section: whether it changed or stayed the same, what changed (from the job's CHANGES.json),
+ * and the exact feedback you gave on it. Same/changed is also worked out here by comparing the two drafts,
+ * so the note is right even if the job forgets its CHANGES.json. */
+function normLabel(x) { return String(x || '').toLowerCase().replace(/^the\s+/, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+function normText(x) { return String(x || '').replace(/\s+/g, ' ').trim(); }
+function parseFeedbackFile(md) { // '## Label' blocks → { label: text }, plus 'general'
+  const out = {}; if (!md) return out;
+  md.split(/^## /m).slice(1).forEach(function (b) {
+    const nl = b.indexOf('\n'); const label = b.slice(0, nl < 0 ? b.length : nl).trim();
+    const body = (nl < 0 ? '' : b.slice(nl + 1)).replace(/^Feedback:\s*/m, '').replace(/^Edited text:\s*\n/m, 'Your edit: ').replace(/^>\s?/gm, '').trim();
+    out[normLabel(label)] = body;
+  });
+  return out;
+}
+function changeFor(ctx, label, curText, prevText) {
+  if (!ctx || !ctx.prevK) return null;
+  const key = normLabel(label).replace(/^.*? · /, '');
+  const list = Array.isArray(ctx.changes) ? ctx.changes : (ctx.changes && ctx.changes.sections) || [];
+  const e = list.filter(function (x) { const k = normLabel(x.section); return k === normLabel(label) || k === key; })[0] || {};
+  const fb = e.feedback || ctx.fb[normLabel(label)] || ctx.fb[key] || '';
+  let status = e.status;
+  if (prevText != null) status = normText(prevText) === normText(curText) ? 'same' : 'changed';
+  if (!status && !fb) return null;
+  const prev = ctx.prevName || ('v' + ctx.prevK);
+  return h('div', { class: 'changenote' },
+    h('div', {}, status === 'same' ? 'Same as ' + prev + '.' : 'Changed since ' + prev + (e.note ? ': ' + e.note : '.')),
+    fb ? h('div', {}, 'Your feedback: “' + fb + '”') : (status === 'changed' && !e.note ? null : null));
+}
+function generalNote(ctx) {
+  if (!ctx || !ctx.prevK || !ctx.fb.general) return null;
+  return h('div', { class: 'changenote' }, 'Your general feedback on ' + (ctx.prevName || 'the last version') + ': “' + ctx.fb.general + '”');
+}
+async function loadChangeCtx(t, curDir, prevDir, prevK, prevName, feedbackPath) {
+  const ctx = { prevK: prevK, prevName: prevName, fb: {}, changes: null, prev: {} };
+  const has = function (p) { return t.rel.indexOf(p) >= 0; };
+  const reads = [];
+  if (has(curDir + 'CHANGES.json')) reads.push(getText(t.pre + curDir + 'CHANGES.json').then(function (x) { try { ctx.changes = JSON.parse(x); } catch (e) { } }).catch(function () { }));
+  if (feedbackPath && has(feedbackPath)) reads.push(getText(t.pre + feedbackPath).then(function (x) { ctx.fb = parseFeedbackFile(x); }).catch(function () { }));
+  t.rel.filter(function (p) { return prevDir && p.indexOf(prevDir) === 0 && /\.md$/i.test(p); }).forEach(function (p) {
+    reads.push(getText(t.pre + p).then(function (x) { ctx.prev[basename(p)] = x; }).catch(function () { }));
+  });
+  await Promise.all(reads);
+  return ctx;
+}
 function deliverables(rel) {
   const skip = /(^|\/)(raw|data|_work|tool-results|assets|moments|pdf-out|html)\//i;
   const notDoc = /(^|\/)(PLAN|RESULT|README|APPROVAL)\.md$/i;
@@ -1910,7 +1966,7 @@ function deliverables(rel) {
   const docx = cur.filter(function (p) { return /\.docx$/i.test(p); });
   const stems = docx.map(function (p) { return p.replace(/\.docx$/i, ''); });
   const md = cur.filter(function (p) { return /\.md$/i.test(p) && !notDoc.test(p) && (!stems.length || stems.indexOf(p.replace(/\.md$/i, '')) >= 0); });
-  return { k: 0, label: r ? 'Round ' + r : 'Your document', sub: r ? 'Rewritten after your feedback.' : '', docx: docx, md: md.filter(function (p) { return !/(^|\/)proposed\//.test(p); }) };
+  return { k: 0, round: r, label: r ? 'Round ' + r : 'Your document', sub: r ? 'Rewritten after your feedback.' : '', docx: docx, md: md.filter(function (p) { return !/(^|\/)proposed\//.test(p); }) };
 }
 /* a listicle deck, cleaned for reading: page copy only; designer and internal notes behind a switch */
 function cleanDeck(md, showNotes) {
@@ -1927,12 +1983,32 @@ function cleanDeck(md, showNotes) {
 }
 function deliverableCard(t, d) {
   t.docTexts = t.docTexts || {};
+  if (!t.changeCtxFor || t.changeCtxFor !== d.label) {
+    t.changeCtxFor = d.label; t.changeCtx = null;
+    const curDir = d.k ? 'v' + d.k + '/' : (d.round ? 'out/r' + d.round + '/' : 'out/');
+    const prevK = d.k ? d.k - 1 : d.round || 0;
+    if (prevK) loadChangeCtx(t, curDir, d.k ? 'v' + prevK + '/' : (d.round > 1 ? 'out/r' + (d.round - 1) + '/' : 'out/'), prevK,
+        d.k ? 'Draft ' + prevK : (d.round > 1 ? 'round ' + (d.round - 1) : 'the first version'), 'feedback/r' + prevK + '.md')
+      .then(function (c) { t.changeCtx = c; draw(); });
+  }
   const reading = h('div', { class: 'stack' });
   const sw = h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!t.showNotes, onchange: function (e) { t.showNotes = e.target.checked; draw(); } }), 'Show designer and internal notes');
   function draw() {
     setKids(reading, d.md.map(function (p) {
       const txt = t.docTexts[p];
-      return txt == null ? h('div', { class: 'empty' }, 'Loading…') : h('div', { class: /^## REASON \d/m.test(txt) ? 'deckview' : '' }, mdBlock(cleanDeck(txt, t.showNotes)));
+      if (txt == null) return h('div', { class: 'empty' }, 'Loading…');
+      const deck = /^## REASON \d/m.test(txt);
+      const ctx = t.changeCtx;
+      if (!ctx || !ctx.prevK) return h('div', { class: deck ? 'deckview' : '' }, mdBlock(cleanDeck(txt, t.showNotes)));
+      // split into sections so each gets its note
+      const secs = function (md) { const o = {}; cleanDeck(md, false).split(/^(?=## )/m).forEach(function (b) { const m = /^## (.+)$/m.exec(b); if (m) o[normLabel(m[1])] = b; }); return o; };
+      const prevSecs = ctx.prev[basename(p)] != null ? secs(ctx.prev[basename(p)]) : {};
+      return h('div', { class: deck ? 'deckview' : '' }, generalNote(ctx), cleanDeck(txt, t.showNotes).split(/^(?=## )/m).map(function (b) {
+        const m = /^## (.+)$/m.exec(b);
+        if (!m) return mdBlock(b);
+        const cur = secs(txt)[normLabel(m[1])];
+        return h('div', {}, mdBlock(b), changeFor(ctx, m[1], cur, prevSecs[normLabel(m[1])] != null ? prevSecs[normLabel(m[1])] : null));
+      }));
     }));
   }
   d.md.forEach(function (p) {
@@ -1988,6 +2064,7 @@ function scriptTaskView(t, crumbs) {
   const canSend = s === 'ready';
   const multi = decks.length > 1;
   const partsUI = [];
+  if (t.scriptCtx) { const gn = generalNote(t.scriptCtx); if (gn) partsUI.push(gn); }
   const allParts = [];
   decks.forEach(function (d, di) {
     const dl = deckLabel(d.path);
@@ -2015,7 +2092,7 @@ function scriptTaskView(t, crumbs) {
         const fbIn = h('input', { class: 'in', value: fb.feedback, placeholder: 'Feedback on this part (optional)', 'aria-label': 'Feedback on ' + p.label, oninput: function (e) { fb.feedback = e.target.value; const tch = fb.feedback.trim() || (fb.edited != null && fb.edited.trim() !== p.text); wrap.className = 'part' + (tch ? ' touched' : ''); revalidate(); } });
         setKids(wrap, 
           h('div', { class: 'between' }, h('h4', {}, p.label, p.note ? h('span', { class: 'part-time' }, '(' + p.note + ')') : null, p.time ? h('span', { class: 'part-time' }, p.time) : null), canSend ? editBtn : null),
-          textEl, canSend ? fbIn : null);
+          textEl, changeFor(t.scriptCtx, p.label, p.text, t.scriptCtx && t.scriptCtx.prevParts ? t.scriptCtx.prevParts[d.path.replace(/^v\d+\//, '') + '|' + p.label] : null), canSend ? fbIn : null);
       }
       draw();
       partsUI.push(wrap);
