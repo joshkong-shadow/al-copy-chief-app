@@ -935,7 +935,7 @@ function latestCell(i) {
   if (!rel) return '—';
   const pre = 'jobs/issue-' + i.number + '/';
   if (typeOf(i) === 'script') {
-    const finals = rel.filter(function (p) { return /^final\/[^/]*finalcut[^/]*\.docx$/i.test(p); });
+    const finals = finalCuts(rel).filter(function (p) { return /reviewcut/i.test(p) || !/scripts\.docx$/i.test(p); });
     if (finals.length) return h('div', { class: 'stack-sm' }, finals.map(function (p) { return dlLink(pre + p, 'Final cut' + (finals.length > 1 ? ' · ' + docLabel(p).replace(/^AlphaLion\s+/i, '').replace(/\s*FinalCut.*$/i, '') : '') + ' (Word)'); }));
     const vs = versionsFrom(rel);
     if (vs.length) {
@@ -977,7 +977,7 @@ SCREENS.home = function () {
   });
   let body;
   // filters by kind of work, plus pins kept in this browser (Josh 2026-11-30)
-  const hasFinal = function (i) { return (treeJob(i.number) || []).some(function (p) { return /^final\/[^/]*finalcut[^/]*\.docx$/i.test(p); }); };
+  const hasFinal = function (i) { return finalCuts(treeJob(i.number) || []).length > 0; };
   // a script is a final cut only once you sent the final and it was captured; until then it stays in progress
   const finished = function (i) { return typeOf(i) === 'script' ? hasFinal(i) : (i.state === 'closed' || statusOf(i) === 'done'); };
   const GROUPS = [
@@ -1873,6 +1873,17 @@ function planCard(t, afterDraft) {
       : (t.plan ? mdBlock(t.plan) : h('div', { class: 'hint' }, 'The plan file has not arrived yet. Refresh in a minute.')),
     dockable('Your changes', area, h('div', { class: 'wrap-row' }, btn)));
 }
+function questionsFor(t) { // the report's questions: a "Questions for you" / "…to check…" section, else lines ending in "?"
+  if (!t.result) return null;
+  const body = splitResult(t.result).body || '';
+  const m = /^##\s+[^\n]*(question|to check|clarif|need from you|before it goes)[^\n]*\n([\s\S]*?)(?=^##\s|$(?![\s\S]))/im.exec(body);
+  return m ? m[0] : null;
+}
+function questionsCard(t) {
+  const q = questionsFor(t); if (!q) return null;
+  return h('div', { class: 'card warn' }, h('h3', {}, 'The job has questions for you'), h('div', { class: 'resultmd' }, mdBlock(q)),
+    h('div', { class: 'hint' }, 'Answer in the feedback box, or approve as it is.'));
+}
 function resultCard(t, open) {
   if (!t.result) return null;
   const r = splitResult(t.result);
@@ -1956,6 +1967,9 @@ async function loadChangeCtx(t, curDir, prevDir, prevK, prevName, feedbackPath) 
   });
   await Promise.all(reads);
   return ctx;
+}
+function finalCuts(rel) { // a captured final: final/…FinalCut….docx, or v<K>/docx/…FinalCut….docx (never your own semi-final upload)
+  return rel.filter(function (p) { return /^(final|v\d+\/docx)\/[^/]*finalcut[^/]*\.docx$/i.test(p) && !/semi-?final/i.test(p); });
 }
 function wordCount(x) { return (String(x || '').replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').match(/[A-Za-z0-9’'$%.,-]+/g) || []).filter(function (w) { return /[A-Za-z0-9]/.test(w); }).length; }
 function deliverables(rel) {
@@ -2089,6 +2103,7 @@ function taskView(t) {
   return [
     h('div', { class: 'head' }, crumbs, titleBlock(t), h('div', { class: 'hint lead' }, pill(s, statusText(i)), ' · started by ' + (i.user ? i.user.login : '?') + ' · #' + i.number)),
     statusNote(t),
+    s !== 'needs-you' ? questionsCard(t) : null,
     s === 'needs-you' && !proposal ? planCard(t) : null,
     d.docx.length || d.md.length ? deliverableCard(t, d, proposal) : (out.length ? downloadCard(t, out) : null),
     proposal ? planCard(t, true) : null,
@@ -2114,6 +2129,7 @@ function scriptTaskView(t, crumbs) {
   sub.push('started by ' + (i.user ? i.user.login : '?'));
   const out = [h('div', { class: 'head' }, crumbs, titleBlock(t), h('div', { class: 'hint lead' }, pill(s, statusText(i)), ' · ' + sub.join(' · ')))];
   out.push(statusNote(t));
+  if (s !== 'needs-you') out.push(questionsCard(t));
   const planLater = s === 'needs-you' && v && t.versions.length > 1;   // a proposal that is a full new version
   if (s === 'needs-you' && !planLater) out.push(planCard(t));
   if (!v) { out.push(resultCard(t, true), briefCard(t)); return out; }
