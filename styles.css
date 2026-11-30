@@ -213,3 +213,7 @@ details.tile[open] > summary .hint:last-child { color: var(--accent); }
 .card.warn .md em, .card .md details em, .changenote { font-style: italic; }
 .card.warn .md em, .resultmd em { color: #e8a04a; }
 .card.warn .md li:has(> em:only-child) { color: #e8a04a; }
+/* plans written before the italics rule: bullet points under a proposal are its editing notes,
+   while the copy sits in tables, quotes and numbered lists, so bullets read as orange notes too */
+.card.warn .md ul > li, .resultmd .md ul > li { color: #e8a04a; font-style: italic; }
+.card.warn .md ul > li strong, .card.warn .md ul > li code { color: inherit; }
