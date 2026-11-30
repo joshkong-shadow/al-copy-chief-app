@@ -1884,8 +1884,20 @@ function questionsFor(t) { // the report's questions: a "Questions for you" / "â
 }
 function questionsCard(t) {
   const q = questionsFor(t); if (!q) return null;
+  // answer right here: it goes back as a feedback round headed "Answers to your questions" (on a final, the final is updated)
+  t.qAnswer = t.qAnswer || '';
+  const area = h('textarea', { class: 'in', rows: 3, placeholder: 'e.g. 1: yes, "liver works". 2: yes, change the note to 2 cards and add their page numbers.', oninput: function (e) { t.qAnswer = e.target.value; btn.disabled = !t.qAnswer.trim(); } });
+  area.value = t.qAnswer;
+  const btn = h('button', { class: 'btn', type: 'button', disabled: !t.qAnswer.trim() }, 'Send answers');
+  btn.addEventListener('click', function () {
+    btn.disabled = true; btn.textContent = 'Sendingâ€¦';
+    const body = buildFeedbackComment({ version: 'latest', proposalsFirst: false, general: 'Answers to your questions:\n' + t.qAnswer.trim(), parts: [] });
+    commandBox(t, 'Answers', body, function () { t.qAnswer = ''; })
+      .catch(function (e) { btn.disabled = false; btn.textContent = 'Send answers'; toast(errText(e)); });
+  });
   return h('div', { class: 'card warn' }, h('h3', {}, 'The job has questions for you'), h('div', { class: 'resultmd' }, mdBlock(q)),
-    h('div', { class: 'hint' }, 'Answer in the feedback box, or approve as it is.'));
+    h('div', { class: 'lbl' }, 'Your answers'), dockable('Your answers', area, h('div', { class: 'wrap-row' }, btn)),
+    h('div', { class: 'hint' }, statusOf(t.issue) === 'done' ? 'It updates the final with your answers and nothing else.' : 'Goes back as a feedback round; only what you answer changes.'));
 }
 function resultCard(t, open) {
   if (!t.result) return null;
