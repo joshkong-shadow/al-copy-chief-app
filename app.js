@@ -626,12 +626,19 @@ async function demoApi(method, path, opts) {
   if (method === 'PATCH' && (m = new RegExp('^' + base + '/(issues|pulls)/(\\d+)$').exec(p))) {
     const i = all.filter(function (x) { return x.number === +m[2]; })[0];
     if (i && opts.body.state) i.state = opts.body.state;
+    if (i && opts.body.title) i.title = opts.body.title;
     return i || {};
   }
   if (method === 'PUT' && (m = new RegExp('^' + base + '/pulls/(\\d+)/merge$').exec(p))) {
     const i = all.filter(function (x) { return x.number === +m[1]; })[0];
     if (i) i.state = 'closed';
     return { merged: true };
+  }
+  if (method === 'DELETE' && (m = new RegExp('^' + base + '/issues/(\\d+)/labels/(.+)$').exec(p))) {
+    const i = all.filter(function (x) { return x.number === +m[1]; })[0];
+    const name = decodeURIComponent(m[2]);
+    if (i) i.labels = i.labels.filter(function (l) { return (l.name || l) !== name; });
+    return [];
   }
   if (method === 'POST' && /\/comments$/.test(p)) return { id: Date.now(), html_url: '#' };
   return {};
@@ -2027,6 +2034,49 @@ function deliverableCard(t, d, proposed) {
     isDeck ? sw : null,
     d.md.length ? reading : h('div', { class: 'hint' }, 'Download the Word file to read it.'));
 }
+/* Rename (Josh 2026-11-30): changes the task's title only; the cloud reads the title once, at the start. */
+function titleBlock(t) {
+  const i = t.issue;
+  const type = TYPE_BY_KEY[typeOf(i)];
+  if (t.renaming) {
+    const inp = h('input', { class: 'in', value: shortNameOf(i), 'aria-label': 'New task name', style: 'max-width:560px' });
+    const save = h('button', { class: 'btn sm', type: 'button' }, 'Save');
+    const cancel = h('button', { class: 'btn2 sm', type: 'button', onclick: function () { t.renaming = false; render(); } }, 'Cancel');
+    const go = async function () {
+      const name = inp.value.trim(); if (!name) return;
+      save.disabled = true; save.textContent = 'Saving…';
+      try {
+        const title = (type ? type.name + ' · ' : '') + name;
+        const upd = await api('PATCH', repoPath('/issues/' + i.number), { body: { title: title } });
+        t.issue = upd; S.issues = S.issues.map(function (x) { return x.number === upd.number ? upd : x; });
+        t.renaming = false; toast('Renamed.'); render();
+      } catch (e) { save.disabled = false; save.textContent = 'Save'; toast(errText(e)); }
+    };
+    save.addEventListener('click', go);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); if (e.key === 'Escape') { t.renaming = false; render(); } });
+    setTimeout(function () { inp.focus(); inp.select(); }, 0);
+    return h('div', { class: 'wrap-row' }, inp, save, cancel);
+  }
+  return h('div', { class: 'wrap-row', style: 'align-items:baseline' }, h('h2', {}, taskName(i)),
+    h('button', { class: 'btn2 xs', type: 'button', onclick: function () { t.renaming = true; render(); } }, 'Rename', h('span', { class: 'sr-only' }, ' this task')));
+}
+/* "Looks good": a one-shot task you're happy with is marked done and closed (it stays under Show finished). */
+function looksGoodCard(t) {
+  const n = t.issue.number;
+  const btn = h('button', { class: 'btn', type: 'button' }, 'Looks good, mark it done');
+  btn.addEventListener('click', async function () {
+    btn.disabled = true; btn.textContent = 'Closing…';
+    try {
+      await api('DELETE', repoPath('/issues/' + n + '/labels/' + encodeURIComponent('status:ready'))).catch(function () { });
+      await api('POST', repoPath('/issues/' + n + '/labels'), { body: { labels: ['status:done'] } });
+      const upd = await api('PATCH', repoPath('/issues/' + n), { body: { state: 'closed', state_reason: 'completed' } });
+      t.issue = upd; S.issues = S.issues.map(function (x) { return x.number === n ? upd : x; });
+      toast('Marked done. It moves to finished tasks.'); render();
+    } catch (e) { btn.disabled = false; btn.textContent = 'Looks good, mark it done'; toast(errText(e)); }
+  });
+  return h('div', { class: 'card' }, h('div', { class: 'between' },
+    h('div', {}, h('h3', {}, 'Happy with it?'), h('div', { class: 'hint' }, 'Marks the task done and closes it. You can still open it later under Show finished tasks.')), btn));
+}
 function taskView(t) {
   const i = t.issue; const type = TYPE_BY_KEY[typeOf(i)] || { name: 'Task' };
   const crumbs = h('div', { class: 'crumbs' }, h('a', { href: '#home' }, 'Task overview'), ' / ' + type.name);
@@ -2037,12 +2087,13 @@ function taskView(t) {
   // a proposal that came as a full new version (Draft 2+ or a feedback round) is shown in full, OK box after it
   const proposal = s === 'needs-you' && (d.k > 1 || d.round > 0) && (d.docx.length || d.md.length);
   return [
-    h('div', { class: 'head' }, crumbs, h('h2', {}, taskName(i)), h('div', { class: 'hint lead' }, pill(s, statusText(i)), ' · started by ' + (i.user ? i.user.login : '?') + ' · #' + i.number)),
+    h('div', { class: 'head' }, crumbs, titleBlock(t), h('div', { class: 'hint lead' }, pill(s, statusText(i)), ' · started by ' + (i.user ? i.user.login : '?') + ' · #' + i.number)),
     statusNote(t),
     s === 'needs-you' && !proposal ? planCard(t) : null,
     d.docx.length || d.md.length ? deliverableCard(t, d, proposal) : (out.length ? downloadCard(t, out) : null),
     proposal ? planCard(t, true) : null,
     (d.docx.length || d.md.length || out.length) && (s === 'done' || s === 'ready') && BULK_FEEDBACK_TYPES.indexOf(typeOf(i)) >= 0 ? bulkFeedbackCard(t) : null,
+    s === 'ready' && i.state !== 'closed' ? looksGoodCard(t) : null,
     resultCard(t, s === 'failed'),
     briefCard(t)
   ];
@@ -2061,7 +2112,7 @@ function scriptTaskView(t, crumbs) {
   if (first && first.messenger) sub.push(first.messenger); else if (f['Who says it']) sub.push(f['Who says it']);
   if (first && first.words) sub.push(first.words + ' words');
   sub.push('started by ' + (i.user ? i.user.login : '?'));
-  const out = [h('div', { class: 'head' }, crumbs, h('h2', {}, taskName(i)), h('div', { class: 'hint lead' }, pill(s, statusText(i)), ' · ' + sub.join(' · ')))];
+  const out = [h('div', { class: 'head' }, crumbs, titleBlock(t), h('div', { class: 'hint lead' }, pill(s, statusText(i)), ' · ' + sub.join(' · ')))];
   out.push(statusNote(t));
   const planLater = s === 'needs-you' && v && t.versions.length > 1;   // a proposal that is a full new version
   if (s === 'needs-you' && !planLater) out.push(planCard(t));
