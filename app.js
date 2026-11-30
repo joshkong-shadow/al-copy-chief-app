@@ -981,7 +981,8 @@ SCREENS.home = function () {
   // filters by kind of work, plus pins kept in this browser (Josh 2026-11-30)
   const hasFinal = function (i) { return finalCuts(treeJob(i.number) || []).length > 0; };
   // a script is a final cut only once you sent the final and it was captured; until then it stays in progress
-  const finished = function (i) { return typeOf(i) === 'script' ? hasFinal(i) : (i.state === 'closed' || statusOf(i) === 'done'); };
+  const finalToAnswer = function (i) { return typeOf(i) === 'script' && hasFinal(i) && statusOf(i) !== 'done'; };
+  const finished = function (i) { return typeOf(i) === 'script' ? hasFinal(i) && statusOf(i) === 'done' : (i.state === 'closed' || statusOf(i) === 'done'); };
   const GROUPS = [
     ['all', 'All', function () { return true; }],
     ['pinned', 'Pinned', function (i) { return isPinned(i); }],
@@ -1000,7 +1001,7 @@ SCREENS.home = function () {
   // Scripts has its own switch: in progress (latest cut) or final cuts; elsewhere finished tasks show only when asked
   const visible = function (i) {
     if (!groupFn(i)) return false;
-    if (cur === 'scripts') return sub === 'final' ? finished(i) : !finished(i);
+    if (cur === 'scripts') return sub === 'final' ? finished(i) : sub === 'answer' ? finalToAnswer(i) : !finished(i) && !finalToAnswer(i);
     return showDone || !finished(i);
   };
   const countFor = function (fn) { return S.issues.filter(function (i) { return fn(i) && (showDone || !finished(i)); }).length; };
@@ -1010,8 +1011,8 @@ SCREENS.home = function () {
       if (g[0] === 'pinned' && !n && cur !== 'pinned') return null;   // every kind of work always shows, even at 0
       return h('button', { class: 'chip', type: 'button', 'aria-pressed': cur === g[0] ? 'true' : 'false', onclick: function () { S.homeFilter = g[0]; render(); } }, g[1] + ' (' + n + ')');
     })),
-    cur === 'scripts' ? h('div', { class: 'wrap-row subchips', role: 'group', 'aria-label': 'Scripts' }, [['wip', 'In progress'], ['final', 'Final cuts']].map(function (o) {
-      const n = S.issues.filter(function (i) { return typeOf(i) === 'script' && (o[0] === 'final' ? finished(i) : !finished(i)); }).length;
+    cur === 'scripts' ? h('div', { class: 'wrap-row subchips', role: 'group', 'aria-label': 'Scripts' }, [['wip', 'In progress'], ['answer', 'Final: to answer'], ['final', 'Final cuts']].map(function (o) {
+      const n = S.issues.filter(function (i) { return typeOf(i) === 'script' && (o[0] === 'final' ? finished(i) : o[0] === 'answer' ? finalToAnswer(i) : !finished(i) && !finalToAnswer(i)); }).length;
       return h('button', { class: 'chip sm', type: 'button', 'aria-pressed': sub === o[0] ? 'true' : 'false', onclick: function () { S.scriptSub = o[0]; render(); } }, o[1] + ' (' + n + ')');
     })) : h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: showDone, onchange: function (e) { S.showFinished = e.target.checked; render(); } }), 'Show finished tasks'));
   const rows = S.issues.filter(visible).slice().sort(function (a, b) { return isPinned(b) - isPinned(a); });
@@ -1883,6 +1884,8 @@ function questionsFor(t) { // the report's questions: a "Questions for you" / "â
   return m ? m[0] : null;
 }
 function questionsCard(t) {
+  const st = statusOf(t.issue);
+  if (st === 'queued' || st === 'running') return null;   // answers sent: the run is applying them
   const q = questionsFor(t); if (!q) return null;
   // answer right here: it goes back as a feedback round headed "Answers to your questions" (on a final, the final is updated)
   t.qAnswer = t.qAnswer || '';
