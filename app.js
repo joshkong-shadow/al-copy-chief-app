@@ -1348,7 +1348,7 @@ SCREENS.deep = function () {
 
 /* ---------- Write a script ---------- */
 SCREENS.script = function () {
-  const st = form('script', { hasAngle: 'yes', angle: '', count: '1', engine: 'propose', who: 'creator', cast: 'pick', research: [], openEng: '', openEx: '', deep: false });
+  const st = form('script', { start: 'new', hasAngle: 'yes', angle: '', other: '', count: '1', engine: 'propose', who: 'creator', cast: 'pick', research: [], openEng: '', openEx: '', deep: false });
   const A = 'Your angle OR hook, in one line';
   const N = 'Your narrative or sales argument';
   const PROPOSE = 'Let ' + APP + ' propose';
@@ -1362,9 +1362,13 @@ SCREENS.script = function () {
   function collect() {
     if (st.angle === undefined && Array.isArray(st.angles)) st.angle = st.angles[0] || '';  // saved drafts from the old form
     const angle = (st.angle || '').trim();
+    const existing = st.start === 'existing';
+    const base = [st.baseLink].concat(storedPaths(st, 'base')).filter(function (x) { return x && String(x).trim(); }).join('\n');
     const missing = [];
     if (!st.product) missing.push('the product');
-    if (!angle) missing.push('your angle or hook');
+    if (existing && !base) missing.push('the script to start from (upload it or paste a link)');
+    if (existing && !(st.other || '').trim()) missing.push('what to change (Research and context → Other instructions)');
+    if (!existing && !angle) missing.push('your angle or hook');
     let who = '';
     if (st.who === 'ai') who = 'AI Voiceover';
     else if (st.who === 'creator') { who = 'Creator'; if (!(st.creatorDesc || '').trim()) missing.push('a description of the creator'); }
@@ -1373,27 +1377,42 @@ SCREENS.script = function () {
       if (st.cast === 'new' && !(st.infLink || '').trim()) missing.push('the new influencer’s Instagram link');
     }
     const model = [st.modelLink].concat(storedPaths(st, 'model')).filter(function (x) { return x && String(x).trim(); }).join('\n');
-    return { missing: missing, short: angle, files: st.research.slice(),
-      fields: [['Product', st.product], ['How many scripts', st.count], [A, angle], [N, st.narrative],
+    const baseName = storedPaths(st, 'base')[0] ? basename(storedPaths(st, 'base')[0]).replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ') : 'existing script';
+    return { missing: missing, short: existing ? 'Refine: ' + (angle || baseName) : angle, files: st.research.slice(),
+      fields: [['Start from', existing ? 'An existing script: the script below is the base. Revise it; do not write a new one.' : 'A new script'],
+        ['The script to start from', existing ? base : ''],
+        ['Product', st.product], ['How many scripts', existing ? '1' : st.count], [existing ? A + ' (only if it should change)' : A, angle], [N, st.narrative],
         ['Engine', st.engine === 'propose' ? PROPOSE : st.engine], ['A script to model on', model], ['Who says it', who],
         ['Tone of voice', st.who === 'ai' ? st.tone : ''], ['Describe the creator', st.who === 'creator' ? st.creatorDesc : ''],
-        ['New influencer’s Instagram (look them up and study how they talk)', st.who === 'inf' && st.cast === 'new' ? st.infLink : ''], ['Do proper research into each angle first', st.deep ? 'yes' : 'no']] };
+        ['New influencer’s Instagram (look them up and study how they talk)', st.who === 'inf' && st.cast === 'new' ? st.infLink : ''], ['Do proper research into each angle first', st.deep ? 'yes' : 'no'],
+        ['Other instructions (apply to the whole task)', st.other]] };
   }
 
-  const gateCard = h('div', { class: 'card' }, h('h3', {}, 'Do you have an angle yet?'),
-    chips(st, 'hasAngle', [['yes', 'Yes, I have one'], ['no', 'No, help me find one']], 'Do you have an angle yet?'),
-    st.hasAngle === 'no' ? h('div', { class: 'gate' }, 'Our strongest scripts start from a scary, specific angle. Do this first, then come back: ',
+  const existing = st.start === 'existing';
+  const gateCard = h('div', { class: 'card' }, h('h3', {}, 'What are you starting from?'),
+    chips(st, 'start', [['new', 'Start from a new script'], ['existing', 'Start from an existing script']], 'What are you starting from?'),
+    existing ? h('div', { class: 'stack-sm' },
+      h('div', { class: 'hint' }, 'Upload the script (Word) or paste a link. ' + APP + ' revises that script rather than writing a new one, and shows the full revised script with orange notes against your original.'),
+      h('div', { class: 'gate' }, h('b', {}, 'Tip: '), 'if you start from an existing script, tell it what to change in ', h('b', {}, 'Research and context → Other instructions'),
+        ' (for better results), and add any research the revision should use there too. ',
+        h('button', { class: 'btn2 sm', type: 'button', onclick: function () { const el = document.getElementById('other-instr'); if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); } } }, 'Go to Other instructions')),
+      input(st, 'baseLink', { placeholder: 'Paste a link (optional if you upload)', aria: 'Link to the script to start from' }),
+      uploader(st, 'base', 'Upload the script to start from', { button: 'Upload script', accept: '.docx,.pdf,.md,.txt', multiple: false })) : null,
+    existing ? null : h('h3', { style: 'margin-top:8px' }, 'Do you have an angle yet?'),
+    existing ? null : chips(st, 'hasAngle', [['yes', 'Yes, I have one'], ['no', 'No, help me find one']], 'Do you have an angle yet?'),
+    !existing && st.hasAngle === 'no' ? h('div', { class: 'gate' }, 'Our strongest scripts start from a scary, specific angle. Do this first, then come back: ',
       h('button', { class: 'btn2', type: 'button', onclick: function () { go('angles'); } }, 'Find shocking angles'), ' ',
       h('button', { class: 'btn2', type: 'button', onclick: function () { go('deep'); } }, 'Deep research on the audience'),
       h('br'), 'Already did one? Pick it below under "Research and context" and its angles come in automatically.') : null);
   const out = [header('Write a script', 'Video scripts built on our proven winners. Each script comes back as one Review Cut (Word): five hooks A–E and the full script.'), gateCard];
-  if (st.hasAngle !== 'yes') { activeValidate = null; return out; }
+  if (!existing && st.hasAngle !== 'yes') { activeValidate = null; return out; }
 
   if (st.angle === undefined && Array.isArray(st.angles)) st.angle = st.angles[0] || '';
   const angleIn = h('input', { class: 'in', value: st.angle || '', placeholder: 'One line: the scary, specific idea, or the hook you want to open with', oninput: function (e) { st.angle = e.target.value; revalidate(); } });
   out.push(h('div', { class: 'card' },
-    h('div', { class: 'row2' }, field('Product', productSelect(st), { req: true }), field('How many scripts', input(st, 'count'), { opt: '(all on this one angle)' })),
-    field(A, angleIn, { req: true, hint: 'One angle per script. For another angle, start a new task.' }), examples(exField('script', A)),
+    h('div', { class: 'row2' }, field('Product', productSelect(st), { req: true }), existing ? null : field('How many scripts', input(st, 'count'), { opt: '(all on this one angle)' })),
+    existing ? field(A, angleIn, { opt: '(only if the angle should change)' })
+      : field(A, angleIn, { req: true, hint: 'One angle per script. For another angle, start a new task.' }), existing ? null : examples(exField('script', A)),
     field(N, textarea(st, 'narrative', { rows: 4, placeholder: 'Problem → why it happens → what the product does → proof' }), { opt: '(optional, bullets are fine)' }),
     examples(exField('script', N))));
 
@@ -1439,7 +1458,13 @@ SCREENS.script = function () {
     h('div', { class: 'hint' }, APP + ' already reads the product’s dossier, winners and your finals. Add anything else this script should lean on.'),
     checkbox(st, 'deep', 'Do proper research into each angle first'),
     researchPicker(st, 'research', 'Search saved research, angles and scripts…'),
-    uploader(st, 'ctx', 'Or upload files: research, angle cards, a write-up, screenshots')));
+    uploader(st, 'ctx', 'Or upload files: research, angle cards, a write-up, screenshots'),
+    existing ? h('div', { class: 'gate' }, h('b', {}, 'Starting from an existing script? '), 'Two things make the revision better: ',
+      h('b', {}, '1. '), 'Other instructions below: what to change and why (e.g. "write it for women", "use the latest learnings", "make the bill scarier"). ',
+      h('b', {}, '2. '), 'Any research it should lean on: pick it in the list above or upload it.') : null,
+    field('Other instructions', (function () { const ta = textarea(st, 'other', { rows: existing ? 4 : 3, placeholder: existing ? 'e.g. Tell me what you’d change based on all recent learnings, and swap the male moments and empathy for women’s.' : 'e.g. Keep it under 500 words. Write it for women 35–55. No doctor references.' });
+      ta.id = 'other-instr'; return ta; })(),
+      existing ? { req: true, hint: 'What should change in your script? Applies to the whole script.' } : { opt: '(applies to the whole task: anything that doesn’t fit the boxes above)' })));
 
   out.push(h('div', { class: 'card' },
     h('div', { class: 'hint' }, 'Takes about 20–30 minutes per batch. You don’t need to wait: start another task or close the page, and track it in Task overview. First you’ll approve the plan (engine, creator, idea per script).'),
@@ -1807,6 +1832,7 @@ async function loadTask(n) {
     if (t.decks[p]) return;
     reads.push(getText(pre + p).then(function (md) { t.decks[p] = parseDeck(md); }).catch(function () { t.decks[p] = null; }));
   });
+  if (latest && latest.k === 1 && has('v1/CHANGES.json')) reads.push(loadChangeCtx(t, 'v1/', null, 1, 'your original script', null).then(function (c) { c.prevParts = {}; t.scriptCtx = c; }));
   if (latest && latest.k > 1) reads.push(loadChangeCtx(t, 'v' + latest.k + '/', null, latest.k - 1, 'v' + (latest.k - 1), 'feedback/r' + (latest.k - 1) + '.md').then(function (c) {
     c.prevParts = {};
     const prevScripts = rel.filter(function (p) { return new RegExp('^v' + (latest.k - 1) + '/scripts/[^/]+\\.md$').test(p); });
