@@ -208,3 +208,8 @@ details.tile[open] > summary .hint:last-child { color: var(--accent); }
 /* what changed since the last round */
 .changenote { margin: 6px 0 4px; padding: 6px 10px; border-left: 2px solid #e8a04a; color: #e8a04a; font-size: 12.5px; line-height: 1.45; background: rgba(232,160,74,.06); border-radius: 0 6px 6px 0; }
 .changenote div + div { margin-top: 3px; color: #d9a15f; }
+
+/* editing notes vs copy: in plans, reports and change notes, italics are commentary (orange); plain text is the copy */
+.card.warn .md em, .card .md details em, .changenote { font-style: italic; }
+.card.warn .md em, .resultmd em { color: #e8a04a; }
+.card.warn .md li:has(> em:only-child) { color: #e8a04a; }

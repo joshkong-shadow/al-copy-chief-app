@@ -1869,7 +1869,7 @@ function planCard(t, afterDraft) {
 function resultCard(t, open) {
   if (!t.result) return null;
   const r = splitResult(t.result);
-  return h('details', { class: 'card', open: open ? true : null }, h('summary', {}, h('span', { class: 'b', style: 'font-size:14px' }, 'What the job did, and its questions' + (r.status ? ' · ' + r.status : ''))), mdBlock(r.body));
+  return h('details', { class: 'card', open: open ? true : null }, h('summary', {}, h('span', { class: 'b', style: 'font-size:14px' }, 'What the job did, and its questions' + (r.status ? ' · ' + r.status : ''))), h('div', { class: 'resultmd' }, mdBlock(r.body)));
 }
 function briefCard(t) {
   const b = parseIssueBody(t.issue.body);
