@@ -1007,7 +1007,7 @@ SCREENS.home = function () {
   const countFor = function (fn) { return S.issues.filter(function (i) { return fn(i) && (showDone || !finished(i)); }).length; };
   const filterRow = h('div', { class: 'stack-sm' },
     h('div', { class: 'wrap-row', role: 'group', 'aria-label': 'Show only' }, GROUPS.map(function (g) {
-      const n = g[0] === 'scripts' ? S.issues.filter(g[2]).length : countFor(g[2]);
+      const n = countFor(g[2]);   // every tab counts work in progress (finished ones too once "Show finished" is ticked); Final cuts has its own count
       if (g[0] === 'pinned' && !n && cur !== 'pinned') return null;   // every kind of work always shows, even at 0
       return h('button', { class: 'chip', type: 'button', 'aria-pressed': cur === g[0] ? 'true' : 'false', onclick: function () { S.homeFilter = g[0]; render(); } }, g[1] + ' (' + n + ')');
     })),
