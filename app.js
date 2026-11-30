@@ -945,6 +945,8 @@ function latestCell(i) {
       if (list.length) return h('div', { class: 'stack-sm' }, list.map(function (p) { return dlLink(pre + p, (list.length > 1 ? docLabel(p).replace(/^AlphaLion\s+/i, '').replace(/\s*ReviewCut.*$/i, '') + ' · ' : '') + 'latest cut, v' + v.k + ' (Word)'); }));
     }
   }
+  const dv = deliverables(rel);
+  if (dv.k && dv.docx.length) return dlLink(pre + dv.docx[0], dv.label + ' (Word)');
   const out = outDocs(rel);
   if (out.length === 1) return dlLink(pre + out[0], /\.docx$/i.test(out[0]) ? 'Download (Word)' : basename(out[0]));
   if (out.length > 1) return h('a', { href: '#task/' + i.number }, out.length + ' files');
@@ -1774,8 +1776,9 @@ SCREENS.task = function (r) {
 };
 async function loadTask(n) {
   const known = S.task[n];
-  let issue = (known && !known.stale && known.issue) || S.issues.filter(function (i) { return i.number === n; })[0];
-  if (!issue || (known && known.stale)) issue = await api('GET', repoPath('/issues/' + n));
+  let issue;
+  try { issue = await api('GET', repoPath('/issues/' + n)); S.issues = S.issues.map(function (x) { return x.number === n ? issue : x; }); }
+  catch (e) { issue = (known && known.issue) || S.issues.filter(function (i) { return i.number === n; })[0]; if (!issue) throw e; }
   const rel = await jobFiles(n);
   const pre = 'jobs/issue-' + n + '/';
   const t = S.task[n] = Object.assign(S.task[n] || { fb: {}, general: '', proposals: true, _uploads: {}, decks: {} }, { issue: issue, rel: rel, pre: pre, stale: false });
