@@ -1950,6 +1950,7 @@ async function loadChangeCtx(t, curDir, prevDir, prevK, prevName, feedbackPath) 
   await Promise.all(reads);
   return ctx;
 }
+function wordCount(x) { return (String(x || '').replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').match(/[A-Za-z0-9’'$%.,-]+/g) || []).filter(function (w) { return /[A-Za-z0-9]/.test(w); }).length; }
 function deliverables(rel) {
   const skip = /(^|\/)(raw|data|_work|tool-results|assets|moments|pdf-out|html)\//i;
   const notDoc = /(^|\/)(PLAN|RESULT|README|APPROVAL)\.md$/i;
@@ -2070,9 +2071,6 @@ function scriptTaskView(t, crumbs) {
   const multi = decks.length > 1;
   const partsUI = [];
   if (t.scriptCtx) { const gn = generalNote(t.scriptCtx); if (gn) partsUI.push(gn); }
-  // read view by default (script plain, notes orange, general feedback below); line-by-line editing behind a switch (Josh 2026-11-30)
-  if (s === 'ready') partsUI.push(h('label', { class: 'chk granular' }, h('input', { type: 'checkbox', checked: !!t.granular, onchange: function (e) { t.granular = e.target.checked; render(); } }),
-    h('span', {}, h('b', {}, 'Granular edits'), ' · edit or comment on each hook and beat, line by line')));
   const allParts = [];
   decks.forEach(function (d, di) {
     const dl = deckLabel(d.path);
@@ -2099,12 +2097,24 @@ function scriptTaskView(t, crumbs) {
         }
         const fbIn = h('input', { class: 'in', value: fb.feedback, placeholder: 'Feedback on this part (optional)', 'aria-label': 'Feedback on ' + p.label, oninput: function (e) { fb.feedback = e.target.value; const tch = fb.feedback.trim() || (fb.edited != null && fb.edited.trim() !== p.text); wrap.className = 'part' + (tch ? ' touched' : ''); revalidate(); } });
         setKids(wrap, 
-          h('div', { class: 'between' }, h('h4', {}, p.label, p.note ? h('span', { class: 'part-time' }, '(' + p.note + ')') : null, p.time ? h('span', { class: 'part-time' }, p.time) : null), canSend && t.granular ? editBtn : null),
-          textEl, changeFor(t.scriptCtx, p.label, p.text, t.scriptCtx && t.scriptCtx.prevParts ? t.scriptCtx.prevParts[d.path.replace(/^v\d+\//, '') + '|' + p.label] : null), canSend && t.granular ? fbIn : null);
+          h('div', { class: 'between' }, h('h4', {}, p.label, p.note ? h('span', { class: 'part-time' }, '(' + p.note + ')') : null, p.time ? h('span', { class: 'part-time' }, p.time) : null, h('span', { class: 'part-time wc' }, wordCount(fb.edited != null ? fb.edited : p.text) + ' words')), canSend ? editBtn : null),
+          textEl, changeFor(t.scriptCtx, p.label, p.text, t.scriptCtx && t.scriptCtx.prevParts ? t.scriptCtx.prevParts[d.path.replace(/^v\d+\//, '') + '|' + p.label] : null), canSend ? fbIn : null);
       }
       draw();
       partsUI.push(wrap);
     });
+    // totals: the body (every beat) plus each hook, as the spoken script runs one hook + the body
+    const hooks = d.deck.parts.filter(function (p) { return /^hook\b/i.test(p.label); });
+    const body = d.deck.parts.filter(function (p) { return !/^hook\b/i.test(p.label); });
+    const bw = body.reduce(function (n, p) { return n + wordCount(p.text); }, 0);
+    // when beat 1 already carries one of the hooks (the scripted hook), swap it rather than add it
+    const nt = function (x) { return String(x || '').replace(/\s+/g, ' ').trim().toLowerCase(); };
+    const inBeat1 = body.length && hooks.some(function (hk) { return nt(hk.text) === nt(body[0].text); });
+    const base = inBeat1 ? bw - wordCount(body[0].text) : bw;
+    const sec = function (n) { return ' (~' + Math.round(n / 3.3) + 's at 3.3 words a second)'; };
+    partsUI.push(h('div', { class: 'wctotal' },
+      h('div', {}, h('b', {}, 'Total script: '), bw + ' words' + sec(bw)),
+      hooks.length > 1 ? h('div', {}, h('span', { class: 'hint' }, 'With each hook: '), hooks.map(function (p) { const n = base + wordCount(p.text); return h('span', { class: 'wcpill' }, p.label + ' · ' + n + ' words'); })) : null));
   });
 
   const pre = t.pre;
@@ -2116,7 +2126,7 @@ function scriptTaskView(t, crumbs) {
   const card = h('div', { class: 'card' },
     h('div', { class: 'between' }, h('h3', {}, 'Version ' + v.k + ' ', h('span', { class: 'pill orange' }, 'Latest')), h('div', { class: 'wrap-row' }, dlBtns)),
     otherDocx.length ? h('div', { class: 'hint' }, 'Also: ', otherDocx.map(function (p, k) { return [k ? ' · ' : '', dlLink(pre + p, /scripts/i.test(basename(p)) ? 'Production deck (Word)' : basename(p))]; })) : null,
-    h('div', { class: 'hint' }, canSend ? 'Read the full script here. Give general feedback below, or switch on Granular edits to comment on or edit single lines.' : 'Read the full script here. Feedback opens when this version is ready for your feedback.'),
+    h('div', { class: 'hint' }, canSend ? 'Read it here. Give feedback under any hook or beat, or edit a line directly; leave the rest blank.' : 'Read it here. Feedback opens when this version is ready for your feedback.'),
     partsUI);
 
   if (canSend) {

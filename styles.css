@@ -218,3 +218,8 @@ details.tile[open] > summary .hint:last-child { color: var(--accent); }
 .card.warn .md ul > li, .resultmd .md ul > li { color: #e8a04a; font-style: italic; }
 .card.warn .md ul > li strong, .card.warn .md ul > li code { color: inherit; }
 .chk.granular { padding: 10px 12px; border: 1px solid var(--line3); border-radius: 10px; background: var(--bg); }
+
+/* script word counts */
+.part-time.wc { color: var(--text3); }
+.wctotal { margin-top: 6px; padding: 12px 14px; border: 1px solid var(--line3); border-radius: 10px; background: var(--bg); font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
+.wcpill { display: inline-block; margin: 0 6px 6px 0; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line4); color: var(--text2); }
