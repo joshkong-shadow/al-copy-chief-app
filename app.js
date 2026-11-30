@@ -1030,7 +1030,7 @@ SCREENS.home = function () {
       return h('tr', { class: pin ? 'pinned' : null },
         h('td', { class: 'pincell' }, h('button', { class: 'pinbtn', type: 'button', 'aria-pressed': pin ? 'true' : 'false', title: pin ? 'Unpin' : 'Pin to the top', onclick: function () { togglePin(i); render(); } }, pin ? '★' : '☆', h('span', { class: 'sr-only' }, (pin ? 'Unpin ' : 'Pin ') + i.title))),
         h('td', { class: 'taskcell' }, h('a', { href: '#task/' + i.number, class: 'b' }, taskName(i)), h('div', { style: 'margin-top:8px' }, h('button', { class: st === 'needs-you' || st === 'ready' ? 'btn sm' : 'btn2 sm', type: 'button', onclick: open }, lead, h('span', { class: 'sr-only' }, ' ' + i.title)))),
-        h('td', {}, pill(st, statusText(i)), typeOf(i) === 'script' && finalCuts(treeJob(i.number) || []).length && st !== 'done' ? h('div', { style: 'margin-top:6px' }, h('span', { class: 'pill orange' }, st === 'needs-you' ? 'Final · questions for you' : 'Final · being updated')) : null),
+        h('td', {}, pill(st, statusText(i)), labelNames(i).indexOf('needs-admin') >= 0 || labelNames(i).indexOf('flagged') >= 0 ? h('div', { style: 'margin-top:6px' }, h('span', { class: 'pill red' }, labelNames(i).indexOf('flagged') >= 0 ? 'Flagged to an admin' : 'Needs an admin')) : null, typeOf(i) === 'script' && finalCuts(treeJob(i.number) || []).length && st !== 'done' ? h('div', { style: 'margin-top:6px' }, h('span', { class: 'pill orange' }, st === 'needs-you' ? 'Final · questions for you' : 'Final · being updated')) : null),
         h('td', { class: 'latestcell' }, latestCell(i)),
         h('td', {}, t ? t.name : '—'), h('td', {}, i.user ? i.user.login : ''),
         h('td', { class: 'actions' },
@@ -1762,7 +1762,18 @@ SCREENS.team = function () {
     }
     draw();
   })().catch(function (e) { if (seq === renderSeq) box.replaceChildren(h('div', { class: 'gate err' }, errText(e))); });
-  return [header('Team learnings', 'Everything each person’s tasks have learned. It already applies to that person’s own tasks. Promote to core makes it apply to everyone; Dismiss takes it off this list (it stays in their profile). Changes to the shared system are listed first.'), box];
+  const health = h('div', { class: 'card' }, h('h3', {}, 'System health'),
+    (function () {
+      const bad = S.issues.filter(function (i) { const ls = labelNames(i); return i.state !== 'closed' && (ls.indexOf('needs-admin') >= 0 || ls.indexOf('flagged') >= 0 || statusOf(i) === 'failed'); });
+      if (!bad.length) return h('div', { class: 'hint' }, 'All clear: no failed, flagged or stuck tasks.');
+      return h('div', { class: 'stack-sm' }, bad.map(function (i) {
+        const ls = labelNames(i);
+        return h('div', { class: 'between' }, h('a', { href: '#task/' + i.number }, '#' + i.number + ' ' + taskName(i)),
+          h('span', { class: 'pill red' }, ls.indexOf('flagged') >= 0 ? 'Flagged' : ls.indexOf('needs-admin') >= 0 ? 'Needs an admin' : 'Failed'));
+      }));
+    })(),
+    h('div', { class: 'hint' }, 'Learning that clashed with another task saving at the same moment shows below as a proposal ("…-clash"); promote it to apply it.'));
+  return [header('Team learnings', 'Everything each person’s tasks have learned. It already applies to that person’s own tasks. Promote to core makes it apply to everyone; Dismiss takes it off this list (it stays in their profile). Changes to the shared system are listed first.'), health, box];
 };
 
 /* ---------- Task page ---------- */
@@ -1788,6 +1799,8 @@ async function loadTask(n) {
   t.plan = null; t.result = null;
   if (has('PLAN.md')) reads.push(getText(pre + 'PLAN.md').then(function (x) { t.plan = x; }).catch(function () { }));
   if (has('RESULT.md')) reads.push(getText(pre + 'RESULT.md').then(function (x) { t.result = x; }).catch(function () { }));
+  t.manifest = null;
+  if (has('MANIFEST.json')) reads.push(getText(pre + 'MANIFEST.json').then(function (x) { try { t.manifest = JSON.parse(x); } catch (e) { } }).catch(function () { }));
   t.versions = typeOf(issue) === 'script' ? versionsFrom(rel) : [];
   const latest = t.versions[t.versions.length - 1];
   if (latest) latest.scripts.forEach(function (p) {
@@ -1877,7 +1890,8 @@ function planCard(t, afterDraft) {
       : (t.plan ? mdBlock(t.plan) : h('div', { class: 'hint' }, 'The plan file has not arrived yet. Refresh in a minute.')),
     dockable('Your changes', area, h('div', { class: 'wrap-row' }, btn)));
 }
-function questionsFor(t) { // the report's questions: a "Questions for you" / "…to check…" section, else lines ending in "?"
+function questionsFor(t) { // the checker's manifest first; else the report's "Questions for you" / "…to check…" section
+  if (t.manifest && t.manifest.questions) return '## Questions for you\n' + t.manifest.questions;
   if (!t.result) return null;
   const body = splitResult(t.result).body || '';
   const m = /^##\s+[^\n]*(question|to check|clarif|need from you|before it goes)[^\n]*\n([\s\S]*?)(?=^##\s|$(?![\s\S]))/im.exec(body);
@@ -1913,11 +1927,36 @@ function briefCard(t) {
     b.brief ? mdBlock(b.brief) : mdBlock(t.issue.body || ''),
     b.files.length ? h('div', { class: 'stack-sm' }, h('h4', {}, 'Files'), b.files.map(function (p) { return h('div', { class: 'hint' }, dlLink(p, p)); })) : null);
 }
+function adminNote(t) { // the checker's leftover problems, and a way to get help
+  const i = t.issue;
+  const ls = labelNames(i);
+  const needs = ls.indexOf('needs-admin') >= 0, flagged = ls.indexOf('flagged') >= 0, failed = statusOf(i) === 'failed';
+  if (!needs && !failed && !flagged) return null;
+  const probs = (t.manifest && t.manifest.problems) || [];
+  const btn = h('button', { class: 'btn2 sm', type: 'button' }, flagged ? 'Flagged to an admin' : 'Flag to an admin');
+  if (flagged) btn.disabled = true;
+  btn.addEventListener('click', async function () {
+    const note = window.prompt('Anything the admin should know? (optional)') || '';
+    btn.disabled = true; btn.textContent = 'Flagging…';
+    try {
+      await api('POST', repoPath('/issues/' + i.number + '/labels'), { body: { labels: ['flagged'] } });
+      const owners = (S.data.config.owners || []).map(function (o) { return '@' + o; }).join(' ');
+      await api('POST', repoPath('/issues/' + i.number + '/comments'), { body: { body: 'Flagged for an admin by ' + S.login + (owners ? ' (' + owners + ')' : '') + (note.trim() ? ':\n\n' + note.trim() : '.') } });
+      toast('Flagged. The admins are notified.'); btn.textContent = 'Flagged to an admin';
+      i.labels = (i.labels || []).concat([{ name: 'flagged' }]);
+    } catch (e) { btn.disabled = false; btn.textContent = 'Flag to an admin'; toast(errText(e)); }
+  });
+  return h('div', { class: 'gate err' },
+    h('div', { class: 'b' }, needs ? 'This task needs an admin.' : failed ? 'This task hit an error.' : 'Flagged to an admin.'),
+    needs ? h('div', {}, 'After its automatic fix pass, the task folder still has these problems:') : null,
+    probs.length ? h('ul', {}, probs.map(function (p) { return h('li', {}, p); })) : null,
+    h('div', { class: 'wrap-row', style: 'margin-top:8px' }, failed ? retryButton(t) : null, btn));
+}
 function statusNote(t) {
   const s = statusOf(t.issue);
   if (s === 'queued' || s === 'running') return h('div', { class: 'gate' }, s === 'running' ? 'A job is working on this now. You don’t need to wait here: this page and Task overview update every 30 seconds.' : 'Waiting to start. It usually starts within a minute or two.');
-  if (s === 'failed') return h('div', { class: 'gate err' }, 'The job hit an error. ', t.lastComment ? h('div', {}, mdBlock(t.lastComment.body || '')) : 'See the last comment on the task.',
-    h('div', { class: 'wrap-row', style: 'margin-top:10px' }, retryButton(t)));
+  if (s === 'failed') return h('div', { class: 'stack-sm' }, adminNote(t), t.lastComment ? h('details', { class: 'card' }, h('summary', { class: 'hint' }, 'The last message on the task'), mdBlock(t.lastComment.body || '')) : null);
+  if (labelNames(t.issue).indexOf('needs-admin') >= 0 || labelNames(t.issue).indexOf('flagged') >= 0) return adminNote(t);
   return null;
 }
 /* Try again: re-sends the step that failed (the last /approve, /feedback … reply, or the task itself). */
@@ -1993,7 +2032,14 @@ function finalCuts(rel) { // a captured final: final/…FinalCut….docx, or v<K
   return all.filter(function (p) { return ver(p) === top; });
 }
 function wordCount(x) { return (String(x || '').replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').match(/[A-Za-z0-9’'$%.,-]+/g) || []).filter(function (w) { return /[A-Za-z0-9]/.test(w); }).length; }
-function deliverables(rel) {
+function deliverables(rel, man) {
+  if (man && man.home && (man.word || []).length) {
+    const k = man.version || 0, r = man.round || 0;
+    return { k: k, round: r, label: k ? 'Draft ' + k : (r ? 'Round ' + r : 'Your document'),
+      sub: k === 1 ? 'The first full write-up, from your approved plan and your notes on it.' : k ? 'Rewritten after your feedback round ' + (k - 1) + '.' : (r ? 'Rewritten after your feedback.' : ''),
+      docx: man.word.filter(function (p) { return !/(^|\/)proposed\//.test(p) || man.word.length > 1; }),
+      md: (man.reading || []).filter(function (p) { return !/(^|\/)proposed\//.test(p) && !/CHANGES\.json$/.test(p); }) };
+  }
   const skip = /(^|\/)(raw|data|_work|tool-results|assets|moments|pdf-out|html)\//i;
   const notDoc = /(^|\/)(PLAN|RESULT|README|APPROVAL)\.md$/i;
   let k = 0; rel.forEach(function (p) { const m = /^v(\d+)\//.exec(p); if (m && +m[1] > k) k = +m[1]; });
@@ -2118,7 +2164,7 @@ function taskView(t) {
   if (typeOf(i) === 'script') return scriptTaskView(t, crumbs);
   const s = statusOf(i);
   const out = outDocs(t.rel);
-  const d = deliverables(t.rel);
+  const d = deliverables(t.rel, t.manifest);
   // a proposal that came as a full new version (Draft 2+ or a feedback round) is shown in full, OK box after it
   const proposal = s === 'needs-you' && (d.k > 1 || d.round > 0) && (d.docx.length || d.md.length);
   return [
