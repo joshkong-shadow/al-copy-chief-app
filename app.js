@@ -981,7 +981,7 @@ SCREENS.home = function () {
   // filters by kind of work, plus pins kept in this browser (Josh 2026-11-30)
   const hasFinal = function (i) { return finalCuts(treeJob(i.number) || []).length > 0; };
   // a script is a final cut only once you sent the final and it was captured; until then it stays in progress
-  const finalToAnswer = function (i) { return typeOf(i) === 'script' && hasFinal(i) && statusOf(i) !== 'done'; };
+  const finalToAnswer = function () { return false; };   // Josh 2026-11-30: open questions keep a final In progress
   const finished = function (i) { return typeOf(i) === 'script' ? hasFinal(i) && statusOf(i) === 'done' : (i.state === 'closed' || statusOf(i) === 'done'); };
   const GROUPS = [
     ['all', 'All', function () { return true; }],
@@ -1011,7 +1011,7 @@ SCREENS.home = function () {
       if (g[0] === 'pinned' && !n && cur !== 'pinned') return null;   // every kind of work always shows, even at 0
       return h('button', { class: 'chip', type: 'button', 'aria-pressed': cur === g[0] ? 'true' : 'false', onclick: function () { S.homeFilter = g[0]; render(); } }, g[1] + ' (' + n + ')');
     })),
-    cur === 'scripts' ? h('div', { class: 'wrap-row subchips', role: 'group', 'aria-label': 'Scripts' }, [['wip', 'In progress'], ['answer', 'Final: to answer'], ['final', 'Final cuts']].map(function (o) {
+    cur === 'scripts' ? h('div', { class: 'wrap-row subchips', role: 'group', 'aria-label': 'Scripts' }, [['wip', 'In progress'], ['final', 'Final cuts']].map(function (o) {
       const n = S.issues.filter(function (i) { return typeOf(i) === 'script' && (o[0] === 'final' ? finished(i) : o[0] === 'answer' ? finalToAnswer(i) : !finished(i) && !finalToAnswer(i)); }).length;
       return h('button', { class: 'chip sm', type: 'button', 'aria-pressed': sub === o[0] ? 'true' : 'false', onclick: function () { S.scriptSub = o[0]; render(); } }, o[1] + ' (' + n + ')');
     })) : h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: showDone, onchange: function (e) { S.showFinished = e.target.checked; render(); } }), 'Show finished tasks'));
@@ -1030,7 +1030,7 @@ SCREENS.home = function () {
       return h('tr', { class: pin ? 'pinned' : null },
         h('td', { class: 'pincell' }, h('button', { class: 'pinbtn', type: 'button', 'aria-pressed': pin ? 'true' : 'false', title: pin ? 'Unpin' : 'Pin to the top', onclick: function () { togglePin(i); render(); } }, pin ? '★' : '☆', h('span', { class: 'sr-only' }, (pin ? 'Unpin ' : 'Pin ') + i.title))),
         h('td', { class: 'taskcell' }, h('a', { href: '#task/' + i.number, class: 'b' }, taskName(i)), h('div', { style: 'margin-top:8px' }, h('button', { class: st === 'needs-you' || st === 'ready' ? 'btn sm' : 'btn2 sm', type: 'button', onclick: open }, lead, h('span', { class: 'sr-only' }, ' ' + i.title)))),
-        h('td', {}, pill(st, statusText(i))),
+        h('td', {}, pill(st, statusText(i)), typeOf(i) === 'script' && finalCuts(treeJob(i.number) || []).length && st !== 'done' ? h('div', { style: 'margin-top:6px' }, h('span', { class: 'pill orange' }, st === 'needs-you' ? 'Final · questions for you' : 'Final · being updated')) : null),
         h('td', { class: 'latestcell' }, latestCell(i)),
         h('td', {}, t ? t.name : '—'), h('td', {}, i.user ? i.user.login : ''),
         h('td', { class: 'actions' },
@@ -1986,8 +1986,11 @@ async function loadChangeCtx(t, curDir, prevDir, prevK, prevName, feedbackPath) 
   await Promise.all(reads);
   return ctx;
 }
-function finalCuts(rel) { // a captured final: final/…FinalCut….docx, or v<K>/docx/…FinalCut….docx (never your own semi-final upload)
-  return rel.filter(function (p) { return /^(final|v\d+\/docx)\/[^/]*finalcut[^/]*\.docx$/i.test(p) && !/semi-?final/i.test(p); });
+function finalCuts(rel) { // a captured final: final/…FinalCut….docx, or v<K>/docx/…FinalCut….docx (never your own semi-final upload); newest version only
+  const all = rel.filter(function (p) { return /^(final|v\d+\/docx)\/[^/]*finalcut[^/]*\.docx$/i.test(p) && !/semi-?final/i.test(p); });
+  const ver = function (p) { const m = /^v(\d+)\//.exec(p); return m ? +m[1] : 0; };
+  const top = all.reduce(function (k, p) { return Math.max(k, ver(p)); }, 0);
+  return all.filter(function (p) { return ver(p) === top; });
 }
 function wordCount(x) { return (String(x || '').replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').match(/[A-Za-z0-9’'$%.,-]+/g) || []).filter(function (w) { return /[A-Za-z0-9]/.test(w); }).length; }
 function deliverables(rel) {
