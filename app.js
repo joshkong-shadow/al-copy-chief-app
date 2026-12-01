@@ -399,7 +399,8 @@ if (typeof document === 'undefined') return;
  * 2. BROWSER APP
  * ===================================================================== */
 
-const API = 'https://api.github.com';
+const GH_API = 'https://api.github.com';
+let API = GH_API;   // becomes 'cc-api/gh' when the page is opened through the sign-in service (Cloudflare)
 const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 const LS_TOKEN = 'alcc.token';
 const LS_REPO = 'alcc.repo';
@@ -412,7 +413,7 @@ function lsDel(k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */
 const S = {
   token: DEMO ? 'demo' : lsGet(LS_TOKEN),
   repo: (DEMO ? '' : lsGet(LS_REPO)) || DEFAULT_REPO,
-  login: '', name: '', branch: 'main',
+  login: '', name: '', branch: 'main', worker: false, role: '', email: '',
   data: { index: [], engines: [], examples: {}, config: {}, errors: [] },
   issues: [], issuesLoaded: false, issuesError: '',
   tree: null, treeSha: '', treeTruncated: false,
@@ -464,7 +465,8 @@ function repoPath(p) { return '/repos/' + S.repo + p; }
 async function api(method, path, opts) {
   opts = opts || {};
   if (DEMO) return demoApi(method, path, opts);
-  const headers = { Authorization: 'Bearer ' + S.token, 'X-GitHub-Api-Version': '2022-11-28', Accept: opts.accept || (opts.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json') };
+  const headers = { 'X-GitHub-Api-Version': '2022-11-28', Accept: opts.accept || (opts.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json') };
+  if (!S.worker) headers.Authorization = 'Bearer ' + S.token;
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   let res;
   try {
@@ -484,6 +486,8 @@ function getText(path) { return api('GET', repoPath('/contents/' + encPath(path)
 function getBlob(path) { return api('GET', repoPath('/contents/' + encPath(path)), { raw: true, blob: true }); }
 function errText(e) {
   if (!e) return 'Something went wrong.';
+  if (S.worker && e.status === 401) return 'Your sign-in has expired. Reload the page to sign in again.';
+  if (S.worker && e.status === 403) return e.message;
   if (e.status === 401) return 'GitHub did not accept the token (401). It may have expired: sign out and sign in with a new one.';
   if (e.status === 403) return 'GitHub refused (403): ' + e.message + '. The token may be missing a permission.';
   if (e.status === 404) return 'Not found (404). The file may not exist yet, or the token cannot see this repo.';
@@ -524,7 +528,7 @@ function putContents(path, b64, message, sha, onProgress) {
   return new Promise(function (res, rej) {
     const x = new XMLHttpRequest();
     x.open('PUT', API + repoPath('/contents/' + encPath(path)));
-    x.setRequestHeader('Authorization', 'Bearer ' + S.token);
+    if (!S.worker) x.setRequestHeader('Authorization', 'Bearer ' + S.token);
     x.setRequestHeader('Accept', 'application/vnd.github+json');
     x.setRequestHeader('X-GitHub-Api-Version', '2022-11-28');
     x.setRequestHeader('Content-Type', 'application/json');
@@ -713,7 +717,7 @@ function route() {
   const r = (location.hash || '#home').slice(1);
   const m = /^task\/(\d+)$/.exec(r);
   if (m) return { screen: 'task', n: +m[1] };
-  const ok = ['home', 'how', 'profile', 'team'].concat(FORM_TYPES.map(function (t) { return t.key; }));
+  const ok = ['home', 'how', 'profile', 'team', 'people'].concat(FORM_TYPES.map(function (t) { return t.key; }));
   return { screen: ok.indexOf(r) >= 0 ? r : 'home' };
 }
 function go(screen) { if (location.hash === '#' + screen) render(); else location.hash = '#' + screen; }
@@ -736,7 +740,7 @@ function shell(content) {
     ['SCRIPTING', [['script', 'Write a script']]],
     ['ANALYSIS & ITERATIONS', [['iteration', 'Script iteration analysis'], ['winner', 'Add a winner']]],
     ['OTHERS', [['dossier', 'Product launch dossier'], ['playbook', 'Product launch playbook'], ['listicle', 'Listicle copy expansion'], ['context', 'Context uploads']]],
-    ['ME', [['profile', 'My profile']].concat(isOwner() ? [['team', 'Team learnings']] : [])]
+    ['ME', [['profile', 'My profile']].concat(isOwner() ? [['team', 'Team learnings']] : []).concat(S.worker && S.role === 'admin' ? [['people', 'Team & access']] : [])]
   ];
   const nav = h('nav', { class: 'nav' + (S.navOpen ? ' open' : ''), 'aria-label': 'Sections' },
     h('div', { class: 'nav-top' },
@@ -747,7 +751,7 @@ function shell(content) {
     })),
     h('div', { class: 'me' },
       h('div', { class: 'avatar', 'aria-hidden': 'true' }, (S.login || '?').charAt(0).toUpperCase()),
-      h('div', { class: 'me-text' }, h('span', { class: 'me-name' }, S.name || S.login), h('span', { class: 'me-sub' }, S.repo),
+      h('div', { class: 'me-text' }, h('span', { class: 'me-name' }, S.name || S.login), h('span', { class: 'me-sub' }, S.worker ? (S.email + (S.role === 'admin' ? ' · admin' : '')) : S.repo),
         h('button', { class: 'linkbtn', type: 'button', onclick: signOut }, DEMO ? 'Leave demo' : 'Sign out'))));
   const main = h('main', { class: 'main', id: 'main' });
   if (DEMO) main.appendChild(h('div', { class: 'demo-banner' }, 'Demo mode: sample data, nothing is sent to GitHub. Every call the page would make is shown in the demo log.'));
@@ -825,12 +829,14 @@ function signInScreen(err) {
 async function startSession() {
   const u = await api('GET', '/user');
   const r = await api('GET', repoPath(''));
+  if (u.role) { S.role = u.role; S.email = u.email || ''; }
   S.login = u.login; S.name = u.name || u.login; S.branch = r.default_branch || 'main';
   await loadData();
   await refreshTasks();
 }
 function signOut() {
   if (DEMO) { location.href = location.pathname; return; }
+  if (S.worker) { location.href = '/cdn-cgi/access/logout'; return; }
   lsDel(LS_TOKEN); lsDel(LS_REPO);
   S.token = null; S.login = ''; S.issues = []; S.tree = null; S.forms = {}; S.task = {};
   render();
@@ -1639,7 +1645,7 @@ async function fileDate(path) { // date of the last commit that touched the file
   } catch (e) { fileDates[path] = 0; }
   return fileDates[path];
 }
-function isOwner() { return (S.data.config.owners || []).indexOf(S.login) >= 0; }
+function isOwner() { return S.role === 'admin' || (S.data.config.owners || []).indexOf(S.login) >= 0; }
 const KIND_TEXT = { proposal: 'Change to the shared system', memory: 'Lesson', lesson: 'Lesson for a helper agent', case: 'Script case (your final cut)', preferences: 'Preferences' };
 function learningSummary(txt, item) { // the file's "In plain words" paragraph; else its description or title
   const t = String(txt || '');
@@ -1802,6 +1808,75 @@ SCREENS.team = function () {
 };
 
 /* ---------- Task page ---------- */
+/* ---------- Team & access (admins, only when signed in through the sign-in service) ---------- */
+async function teamApi(method, body) {
+  const res = await fetch('cc-api/team', { method: method, cache: 'no-store', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const j = await res.json().catch(function () { return {}; });
+  if (!res.ok) throw new ApiError(res.status, j.message || res.statusText);
+  return j;
+}
+SCREENS.people = function () {
+  if (!S.worker || S.role !== 'admin') return [header('Team & access', 'Only admins can manage the team.')];
+  const link = location.origin + '/';
+  const box = h('div', { class: 'stack' }, h('div', { class: 'empty' }, 'Loading the team…'));
+  const note = h('div', { class: 'gate', hidden: true, role: 'status' });
+  function say(text, err) { note.hidden = false; note.className = 'gate' + (err ? ' err' : ''); note.replaceChildren(text); }
+  function draw(t) {
+    const rows = t.members.map(function (m) {
+      const self = m.email === S.email;
+      const role = h('select', { class: 'in sm', disabled: self, 'aria-label': 'Role for ' + m.email, onchange: function () { act({ action: 'role', email: m.email, role: role.value }, (role.value === 'admin' ? 'Made ' : 'Made ') + m.email + ' ' + (role.value === 'admin' ? 'an admin.' : 'a user.')); } },
+        h('option', { value: 'user', selected: m.role !== 'admin' }, 'User'), h('option', { value: 'admin', selected: m.role === 'admin' }, 'Admin'));
+      return h('tr', {},
+        h('td', {}, h('span', { class: 'b' }, m.name || m.profile), self ? h('span', { class: 'hint' }, ' (you)') : null),
+        h('td', {}, m.email), h('td', {}, role), h('td', { class: 'hint' }, m.added || ''),
+        h('td', {}, self ? null : h('button', { class: 'btn2 xs', type: 'button', onclick: function () {
+          if (confirm('Remove ' + m.email + '? They are signed out of Copy Chief at once. Their tasks and learnings stay.')) act({ action: 'remove', email: m.email }, 'Removed ' + m.email + '.');
+        } }, 'Remove')));
+    });
+    box.replaceChildren(h('div', { class: 'card' }, h('h3', {}, 'Who can sign in (' + t.members.length + ')'),
+      h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Email'), h('th', {}, 'Role'), h('th', {}, 'Added'), h('th', {}, ''))), h('tbody', {}, rows)),
+      t.syncsSignIn ? null : h('div', { class: 'hint' }, 'Note: Cloudflare\'s sign-in list is not synced automatically yet, so a new email also has to be added in Cloudflare (Kage set-up step 5).')));
+  }
+  async function act(body, done) {
+    say('Saving…');
+    try {
+      const t = await teamApi('POST', body); draw(t);
+      say(done + (t.sync && !t.sync.ok ? ' ' + t.sync.note : ''), t.sync && !t.sync.ok);
+      return t;
+    } catch (e) { say(errText(e), true); return null; }
+  }
+  const name = h('input', { class: 'in', id: 'inv-name', placeholder: 'e.g. Sam Lee', autocomplete: 'off' });
+  const email = h('input', { class: 'in', id: 'inv-email', type: 'email', placeholder: 'sam@company.com', autocomplete: 'off' });
+  const role = h('select', { class: 'in', id: 'inv-role' }, h('option', { value: 'user' }, 'User'), h('option', { value: 'admin' }, 'Admin'));
+  const btn = h('button', { class: 'btn', type: 'submit' }, 'Invite');
+  const invited = h('div', { class: 'stack', hidden: true });
+  const form = h('form', { class: 'card', onsubmit: async function (ev) {
+    ev.preventDefault();
+    if (!email.value.trim()) { say('Type their email first.', true); return; }
+    btn.disabled = true;
+    const who = email.value.trim(), nm = name.value.trim();
+    const t = await act({ action: 'add', email: who, name: nm, role: role.value }, 'Invited ' + who + '.');
+    btn.disabled = false;
+    if (!t) return;
+    email.value = ''; name.value = '';
+    const msg = 'Hi' + (nm ? ' ' + nm.split(' ')[0] : '') + ', you now have access to AL Copy Chief: ' + link + '\nOpen it, type this email (' + who + ') and Cloudflare emails you a 6-digit code. No password, no GitHub account needed.';
+    const ta = h('textarea', { class: 'in', rows: 3, readonly: true }, msg);
+    invited.hidden = false;
+    invited.replaceChildren(h('div', { class: 'gate' }, h('span', { class: 'b' }, 'Send them this message'), ' (Copy Chief does not email them itself):', ta,
+      h('button', { class: 'btn2 sm', type: 'button', onclick: function () { ta.select(); try { navigator.clipboard.writeText(msg); toast('Copied.'); } catch (e) { document.execCommand('copy'); } } }, 'Copy message')));
+  } },
+    h('h3', {}, 'Invite someone'),
+    h('div', { class: 'grid2' },
+      h('label', { class: 'lbl', for: 'inv-name' }, h('span', {}, 'Name'), name),
+      h('label', { class: 'lbl', for: 'inv-email' }, h('span', {}, 'Work email ', h('span', { class: 'req' }, '*')), email)),
+    h('label', { class: 'lbl', for: 'inv-role' }, h('span', {}, 'Role'), role,
+      h('span', { class: 'hint' }, 'User: runs every kind of task; what the system learns from them goes into their own profile, and an admin promotes the good parts. ',
+        h('span', { class: 'b' }, 'Admin:'), ' also invites and removes people and promotes learnings, and their own learnings go straight into the shared system (like yours).')),
+    h('div', { class: 'wrap-row' }, btn), invited);
+  (async function () { try { draw(await teamApi('GET')); } catch (e) { box.replaceChildren(h('div', { class: 'gate err' }, errText(e))); } })();
+  return [header('Team & access', 'Who can sign in to Copy Chief. Invited people sign in with their work email and a one-time code; nobody needs a GitHub account or token.'), note, form, box];
+};
+
 SCREENS.task = function (r) {
   activeValidate = null;
   const n = r.n;
@@ -2399,12 +2474,38 @@ document.addEventListener('visibilitychange', function () {
   if (document.visibilityState === 'visible' && S.login && route().screen === 'home') refreshTasks().then(render);
 });
 
+/* opened through the sign-in service? It answers cc-api/me; GitHub Pages does not (404), so the token sign-in shows as before. */
+async function detectWorker() {
+  if (DEMO) return false;
+  let res;
+  try { res = await fetch('cc-api/me', { cache: 'no-store', credentials: 'same-origin' }); } catch (e) { return false; }
+  const type = res.headers.get('Content-Type') || '';
+  if (!type.includes('json')) return false;
+  const j = await res.json().catch(function () { return {}; });
+  if (res.status === 403 && j.notMember) { document.getElementById('app').replaceChildren(notMemberScreen(j.message)); return 'stop'; }
+  if (res.status === 401) {
+    document.getElementById('app').replaceChildren(h('div', { class: 'signin' }, h('div', { class: 'head' }, h('h2', {}, 'Please sign in again'), h('div', { class: 'hint lead' }, j.message || 'Your sign-in has expired.')),
+      h('button', { class: 'btn', type: 'button', onclick: function () { location.reload(); } }, 'Reload and sign in')));
+    return 'stop';
+  }
+  if (!res.ok || j.mode !== 'worker') return false;
+  S.worker = true; API = 'cc-api/gh'; S.token = 'signed-in'; S.repo = j.repo || DEFAULT_REPO; S.role = j.role; S.email = j.email;
+  return true;
+}
+function notMemberScreen(msg) {
+  return h('div', { class: 'signin' }, h('div', { class: 'head' }, h('img', { class: 'brand-logo', src: 'al-logo.png', alt: '' }), h('h2', {}, 'Not on the team yet'), h('div', { class: 'hint lead' }, msg)),
+    h('div', { class: 'card' }, h('p', {}, 'Signed in with the wrong email? '), h('a', { class: 'btn2', href: '/cdn-cgi/access/logout' }, 'Sign out and try another email')));
+}
+
 (async function boot() {
+  const w = await detectWorker();
+  if (w === 'stop') return;
   if (!S.token) { render(); return; }
   render();
   try { await startSession(); render(); }
   catch (e) {
     if (DEMO) { document.getElementById('app').replaceChildren(h('div', { class: 'boot' }, 'Demo fixtures did not load: ' + errText(e) + ' Serve the folder over http (python3 -m http.server).')); return; }
+    if (S.worker) { document.getElementById('app').replaceChildren(h('div', { class: 'boot' }, errText(e))); return; }
     S.token = null; S.login = '';
     if (e.status === 401) lsDel(LS_TOKEN);
     document.getElementById('app').replaceChildren(signInScreen(errText(e)));

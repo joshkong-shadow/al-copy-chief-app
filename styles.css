@@ -225,3 +225,9 @@ details.tile[open] > summary .hint:last-child { color: var(--accent); }
 .part-time.wc { color: var(--text3); }
 .wctotal { margin-top: 6px; padding: 12px 14px; border: 1px solid var(--line3); border-radius: 10px; background: var(--bg); font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
 .wcpill { display: inline-block; margin: 0 6px 6px 0; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line4); color: var(--text2); }
+
+/* Team & access (sign-in service) */
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.in.sm { padding: 4px 8px; width: auto; font-size: 13px; }
+.signin .head .brand-logo { width: 56px; height: 56px; margin-bottom: 8px; }
+@media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
