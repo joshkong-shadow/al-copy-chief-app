@@ -740,7 +740,7 @@ function shell(content) {
   ];
   const nav = h('nav', { class: 'nav' + (S.navOpen ? ' open' : ''), 'aria-label': 'Sections' },
     h('div', { class: 'nav-top' },
-      h('div', { class: 'brand' }, h('div', { class: 'brand-name' }, APP), h('div', { class: 'brand-sub' }, 'Alpha Lion copy system')),
+      h('div', { class: 'brand' }, h('img', { class: 'brand-logo', src: 'al-logo.png', alt: '' }), h('div', { class: 'brand-text' }, h('div', { class: 'brand-name' }, APP), h('div', { class: 'brand-sub' }, 'Alpha Lion copy system'))),
       h('button', { class: 'btn2 sm nav-menu-btn', type: 'button', 'aria-expanded': S.navOpen ? 'true' : 'false', 'aria-controls': 'nav-groups', onclick: function () { S.navOpen = !S.navOpen; render(); } }, S.navOpen ? 'Close menu' : 'Menu')),
     h('div', { class: 'nav-groups', id: 'nav-groups' }, groups.map(function (g) {
       return h('div', { class: 'nav-group' }, g[0] ? h('div', { class: 'nav-group-name' }, g[0]) : null, g[1].map(function (it) { return navItem(it[0], it[1], it[2]); }));
