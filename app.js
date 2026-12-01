@@ -1834,8 +1834,7 @@ SCREENS.people = function () {
         } }, 'Remove')));
     });
     box.replaceChildren(h('div', { class: 'card' }, h('h3', {}, 'Who can sign in (' + t.members.length + ')'),
-      h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Email'), h('th', {}, 'Role'), h('th', {}, 'Added'), h('th', {}, ''))), h('tbody', {}, rows)),
-      t.syncsSignIn ? null : h('div', { class: 'hint' }, 'Note: Cloudflare\'s sign-in list is not synced automatically yet, so a new email also has to be added in Cloudflare (Kage set-up step 5).')));
+      h('table', { class: 'tbl' }, h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Email'), h('th', {}, 'Role'), h('th', {}, 'Added'), h('th', {}, ''))), h('tbody', {}, rows))));
   }
   async function act(body, done) {
     say('Saving…');
