@@ -1181,8 +1181,65 @@ function uploader(st, key, text, o) {
 }
 function allStoredOrPending(st) { let out = []; Object.keys(st._uploads).forEach(function (k) { out = out.concat(st._uploads[k].filter(function (u) { return u.state !== 'failed'; }).map(function (u) { return u.path; })); }); return out; }
 
+/* Preview a saved file in a pop-up. Markdown shows in place; a Word doc shows its .md, .html or .pdf twin.
+ * With onPick, each heading and each numbered table row gets a "Use this angle" button. */
+function previewTwin(path) {
+  if (/\.(md|txt)$/i.test(path)) return path;
+  const stem = path.replace(/\.[^./]+$/, '');
+  const tree = S.tree || [];
+  const exts = ['.md', '.html', '.pdf'];
+  for (let i = 0; i < exts.length; i++) if (tree.indexOf(stem + exts[i]) >= 0) return stem + exts[i];
+  return null;
+}
+function addPickButtons(root, pick) {
+  function btn(text, label) { return h('button', { class: 'btn sm pick-angle', type: 'button', onclick: function () { pick(text.replace(/[●○◐]/g, '').replace(/\s+/g, ' ').trim()); } }, label); }
+  let rows = 0;
+  root.querySelectorAll('tr').forEach(function (tr) {                  // angles listed in a table: rows that start with a short id (T1, A3, 4…)
+    const cells = tr.querySelectorAll('td'); if (cells.length < 2) return;
+    const id = cells[0].textContent.trim(); if (!id || id.length > 4) return;
+    cells[0].appendChild(h('div', {}, btn(id + ': ' + cells[1].textContent.trim(), 'Use'))); rows++;
+  });
+  if (rows) return;                                                    // the headings in such a doc are sections, not angles
+  root.querySelectorAll('h4, h5').forEach(function (el) {             // otherwise each ## / ### heading is an angle (# is the doc title)
+    const text = el.textContent.trim(); if (text) el.appendChild(btn(text, 'Use this angle'));
+  });
+}
+async function previewFile(r, onPick) {
+  const body = h('div', { class: 'pv-body' }, h('div', { class: 'hint' }, 'Loading…'));
+  const close = h('button', { class: 'btn2', type: 'button' }, 'Close');
+  let blobUrl = null;
+  const dlg = h('dialog', { class: 'modal wide', 'aria-labelledby': 'pv-title' },
+    h('div', { class: 'stack-sm' },
+      h('div', { class: 'between' }, h('h3', { id: 'pv-title' }, r.name), close),
+      h('div', { class: 'hint' }, r.kind + ' · ' + r.product + (r.date ? ' · ' + monthYear(r.date) : '') + ' · ', dlLink(r.path, 'Download')),
+      body));
+  close.addEventListener('click', function () { dlg.close(); });
+  dlg.addEventListener('close', function () { if (blobUrl) URL.revokeObjectURL(blobUrl); dlg.remove(); });
+  document.body.appendChild(dlg);
+  dlg.showModal();
+  try {
+    if (!S.tree) await refreshTree();
+    const p = previewTwin(r.path);
+    if (!p) { body.replaceChildren(h('div', { class: 'hint' }, 'This file type can’t be shown here. Use Download to open it.')); return; }
+    if (/\.(md|txt)$/i.test(p)) {
+      const el = mdBlock(await getText(p));
+      let tip = null;
+      if (onPick) {
+        addPickButtons(el, function (angle) { onPick(angle); dlg.close(); toast('Angle filled in: ' + (angle.length > 80 ? angle.slice(0, 77) + '…' : angle)); });
+        if (el.querySelector('.pick-angle')) tip = h('div', { class: 'gate slim' }, 'Click “Use” next to the angle you want. It fills in “Which angle in the doc” and ticks this doc.');
+      }
+      body.replaceChildren(tip || '', el);
+    } else if (/\.html$/i.test(p)) {
+      body.replaceChildren(h('iframe', { class: 'pv-frame', sandbox: '', title: r.name, srcdoc: await getText(p) }));   // sandboxed: no scripts run
+    } else {
+      blobUrl = URL.createObjectURL(new Blob([await getBlob(p)], { type: 'application/pdf' }));
+      body.replaceChildren(h('iframe', { class: 'pv-frame', title: r.name, src: blobUrl }));
+    }
+  } catch (e) { body.replaceChildren(h('div', { class: 'gate err' }, DEMO && e.status === 404 ? 'Demo: this file is not in the demo fixtures.' : errText(e))); }
+}
+
 /* search over RESEARCH-INDEX.json + checkboxes */
-function researchPicker(st, key, placeholder, onlyKind) {
+function researchPicker(st, key, placeholder, onlyKind, onPick) {
   st[key] = st[key] || [];
   const q = h('input', { class: 'in', placeholder: placeholder, 'aria-label': 'Search saved research', value: st[key + 'Q'] || '' });
   const list = h('div', { class: 'stack-sm' });
@@ -1211,10 +1268,16 @@ function researchPicker(st, key, placeholder, onlyKind) {
     }).sort(function (a, b) { return ((b.product === prod) - (a.product === prod)) || String(b.date).localeCompare(String(a.date)); });
     const shown = hits.slice(0, 10);
     setKids(list, sel.concat(shown).map(function (r) {
-      return h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: st[key].indexOf(r.path) >= 0, onchange: function (e) {
+      return h('div', { class: 'pick-row' }, h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: st[key].indexOf(r.path) >= 0, onchange: function (e) {
         if (e.target.checked) st[key].push(r.path); else st[key] = st[key].filter(function (p) { return p !== r.path; });
         draw(); revalidate();
-      } }), h('span', {}, r.name + ' ', h('span', { class: 'hint' }, '· ' + r.kind + ' · ' + r.product + (r.date ? ' · ' + monthYear(r.date) : ''))));
+      } }), h('span', {}, r.name + ' ', h('span', { class: 'hint' }, '· ' + r.kind + ' · ' + r.product + (r.date ? ' · ' + monthYear(r.date) : '')))),
+        h('button', { class: 'btn2 sm', type: 'button', 'aria-label': 'Preview ' + r.name, onclick: function () {
+          previewFile(r, onPick ? function (angle) {
+            if (st[key].indexOf(r.path) < 0) st[key].push(r.path);   // picking an angle inside a doc also ticks the doc
+            onPick(angle); draw(); revalidate();
+          } : null);
+        } }, 'Preview'));
     }));
     note.textContent = !idx.length ? 'No saved research loaded.' : hits.length > shown.length ? 'Showing ' + shown.length + ' of ' + hits.length + '. Type to narrow the list.' : (hits.length ? '' : 'Nothing matches.') + (sel.length ? ' ' + sel.length + ' picked.' : '');
   }
@@ -1334,6 +1397,7 @@ SCREENS.deep = function () {
   const st = form('deep', {});
   const G = 'The group or problem, in one line';
   const core = ex('deep').coreQuestions || [];
+  const whichIn = input(st, 'angleWhich', { placeholder: 'e.g. "Angle 3: the GLP-1 muscle-loss bill", or the headline' });
   function collect() {
     const missing = [];
     if (!st.product) missing.push('the product');
@@ -1349,8 +1413,8 @@ SCREENS.deep = function () {
       examples(exField('deep', G)),
       h('div', { class: 'tile' }, h('h4', {}, 'Start from a picked angle ', h('span', { class: 'opt' }, '(optional)')),
         h('div', { class: 'hint' }, 'Pick the angle cards from a Shocking angles task and the research is aimed at the people that angle hits.'),
-        researchPicker(st, 'angle', 'Search saved Shocking angles…', 'shocking angles'),
-        field('Which angle in the doc', input(st, 'angleWhich', { placeholder: 'e.g. "Angle 3: the GLP-1 muscle-loss bill", or the headline' }), { opt: '(optional)', hint: 'One angle per research task. Leave empty only if the doc has just one angle.' })),
+        researchPicker(st, 'angle', 'Search saved Shocking angles…', 'shocking angles', function (angle) { st.angleWhich = angle; whichIn.value = angle; revalidate(); }),
+        field('Which angle in the doc', whichIn, { opt: '(optional)', hint: 'One angle per research task. Use Preview on a doc to see its angles and click the one you want, or type it. Leave empty only if the doc has just one angle.' })),
       h('div', { class: 'tile' }, h('h4', {}, 'The five core questions (always answered)'),
         core.length ? h('details', { class: 'ex' }, h('summary', {}, 'Show the five questions'),
           h('blockquote', {}, core.map(function (c, i) { return [i ? h('br') : null, (i + 1) + '. ' + c]; }))) : h('div', { class: 'hint' }, '(not loaded)')),

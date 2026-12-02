@@ -169,6 +169,13 @@ details.card > summary { cursor: pointer; color: var(--accent); font-weight: 600
 details.card > summary .b { color: var(--text); }
 .md-pre { background: #0b0d10; border: 1px solid var(--line); border-radius: 8px; padding: 10px; overflow-x: auto; font-size: 12px; }
 dialog.modal { background: var(--panel); color: var(--text); border: 1px solid var(--line4); border-radius: 12px; padding: 24px; width: min(560px, calc(100vw - 32px)); }
+dialog.modal.wide { width: min(1000px, calc(100vw - 32px)); max-height: calc(100vh - 48px); }
+.pv-body { max-height: calc(100vh - 220px); overflow: auto; }
+.pv-frame { width: 100%; height: calc(100vh - 240px); border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.pick-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.pick-row .btn2.sm { flex: 0 0 auto; }
+.pick-angle { margin-left: 10px; vertical-align: middle; }
+td .pick-angle { margin: 6px 0 0; white-space: nowrap; }
 dialog.modal::backdrop { background: rgba(0,0,0,.6); }
 details.tile > summary { cursor: pointer; list-style: none; }
 details.tile > summary::-webkit-details-marker { display: none; }
