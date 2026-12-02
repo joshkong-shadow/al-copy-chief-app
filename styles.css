@@ -238,3 +238,12 @@ details.tile[open] > summary .hint:last-child { color: var(--accent); }
 .in.sm { padding: 4px 8px; width: auto; font-size: 13px; }
 .signin .head .brand-logo { width: 56px; height: 56px; margin-bottom: 8px; }
 @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+/* hover pop-ups on engine-card winners and finals */
+.tip { position: relative; color: var(--text); border-bottom: 1px dotted var(--text3); cursor: help; outline: none; }
+.tip:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: 3px; }
+.tipbox { display: none; position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 30; width: max-content; max-width: min(320px, 80vw);
+  background: var(--panel); border: 1px solid var(--line4); border-radius: 8px; padding: 8px 10px; box-shadow: 0 6px 20px rgba(0,0,0,.45);
+  font-size: 12.5px; line-height: 1.45; color: var(--text2); white-space: normal; }
+.tip:hover .tipbox, .tip:focus .tipbox { display: flex; flex-direction: column; gap: 2px; }
+.tiphead { color: var(--text); font-weight: 600; }
+.stack-xs > * + * { margin-top: 4px; }

@@ -1238,6 +1238,17 @@ async function previewFile(r, onPick) {
   } catch (e) { body.replaceChildren(h('div', { class: 'gate err' }, DEMO && e.status === 404 ? 'Demo: this file is not in the demo fixtures.' : errText(e))); }
 }
 
+/* names with a pop-up on hover (or tap / keyboard focus): [{label, lines: [..]}] */
+function tipList(items) {
+  const out = [];
+  items.forEach(function (it, i) {
+    if (i) out.push(', ');
+    out.push(h('span', { class: 'tip', tabindex: '0' }, it.label,
+      h('span', { class: 'tipbox', role: 'tooltip' }, it.lines.filter(Boolean).map(function (l, j) { return h('span', { class: j ? 'tipline' : 'tiphead' }, l); }))));
+  });
+  return out;
+}
+
 /* search over RESEARCH-INDEX.json + checkboxes */
 function researchPicker(st, key, placeholder, onlyKind, onPick) {
   st[key] = st[key] || [];
@@ -1515,7 +1526,14 @@ SCREENS.script = function () {
           h('button', { class: 'btn2 sm', type: 'button', 'aria-expanded': openEx ? 'true' : 'false', onclick: function () { st.openEx = openEx ? '' : e.name; render(); } }, openEx ? 'Hide scripts' : 'Scripts using it'),
           h('label', { class: 'chk', style: 'font-size:13px' }, h('input', { type: 'radio', name: 'eng', checked: st.engine === e.name, onchange: function () { st.engine = e.name; render(); } }), 'Use', h('span', { class: 'sr-only' }, ' ' + e.name))),
         open ? h('div', { class: 'hint' }, h('b', { class: 'b' }, 'Beats:'), ' ' + e.beats) : null,
-        openEx ? h('div', { class: 'hint' }, h('b', { class: 'b' }, 'Winners:'), ' ' + e.winners, h('br'), h('b', { class: 'b' }, 'Your finals:'), ' ' + e.finals) : null);
+        openEx ? h('div', { class: 'hint stack-xs' },
+          h('div', {}, h('b', { class: 'b' }, 'Winners:'), ' ', e.winnerList ? (e.winnerList.length ? tipList(e.winnerList.map(function (w) {
+            return { label: w.label, lines: [w.title, w.code ? 'Ad: ' + w.code : '', [w.spend ? w.spend + ' spend' : '', w.roas ? w.roas + ' ROAS' : ''].filter(Boolean).join(' · '), w.note] };
+          })) : 'none yet') : e.winners),
+          h('div', {}, h('b', { class: 'b' }, 'Your finals:'), ' ', e.finalList ? (e.finalList.length ? tipList(e.finalList.map(function (f) {
+            return { label: f.label, lines: [f.title, 'Final' + (f.date ? ' ' + f.date : '') + (f.case ? ' · casebook ' + f.case : '')] };
+          })) : 'none yet') : e.finals),
+          e.draft ? h('div', { class: 'dim' }, 'New engine: this card was filled in automatically from the winner pack.') : null) : null);
     }) : h('div', { class: 'empty' }, 'No engines loaded.')),
     shareNote ? h('div', { class: 'hint' }, shareNote) : null,
     h('div', { class: 'lbl' }, h('span', {}, 'A script to model on ', h('span', { class: 'opt' }, '(optional)')),
