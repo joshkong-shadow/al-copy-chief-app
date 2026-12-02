@@ -14,9 +14,9 @@ const MARK = '<!-- al-copy-chief:v1 -->';
 const APP = 'AL Copy Chief';
 
 const TYPES = [
-  { key: 'persona', name: 'Persona research', group: 'RESEARCH' },
   { key: 'angles', name: 'Shocking angles', group: 'RESEARCH' },
   { key: 'deep', name: 'Deep research', group: 'RESEARCH' },
+  { key: 'persona', name: 'Persona research', group: 'RESEARCH' },
   { key: 'script', name: 'Write a script', group: 'SCRIPTING' },
   { key: 'iteration', name: 'Script iteration analysis', group: 'ANALYSIS & ITERATIONS' },
   { key: 'winner', name: 'Add a winner', group: 'ANALYSIS & ITERATIONS' },
@@ -736,7 +736,7 @@ function shell(content) {
   const n = needsYouCount();
   const groups = [
     ['', [['home', 'Task overview', n ? n + ' need you' : ''], ['how', 'How it works']]],
-    ['RESEARCH', [['persona', 'Persona research'], ['angles', 'Shocking angles'], ['deep', 'Deep research']]],
+    ['RESEARCH', [['angles', 'Shocking angles'], ['deep', 'Deep research'], ['persona', 'Persona research']]],
     ['SCRIPTING', [['script', 'Write a script']]],
     ['ANALYSIS & ITERATIONS', [['iteration', 'Script iteration analysis'], ['winner', 'Add a winner']]],
     ['OTHERS', [['dossier', 'Product launch dossier'], ['playbook', 'Product launch playbook'], ['listicle', 'Listicle copy expansion'], ['context', 'Context uploads']]],
@@ -997,9 +997,9 @@ SCREENS.home = function () {
     ['all', 'All', function () { return true; }],
     ['pinned', 'Pinned', function (i) { return isPinned(i); }],
     ['scripts', 'Scripts', function (i) { return typeOf(i) === 'script'; }],
-    ['persona', 'Persona research', function (i) { return typeOf(i) === 'persona'; }],
     ['angles', 'Shocking angles', function (i) { return typeOf(i) === 'angles'; }],
     ['deep', 'Deep research', function (i) { return typeOf(i) === 'deep'; }],
+    ['persona', 'Persona research', function (i) { return typeOf(i) === 'persona'; }],
     ['iteration', 'Script iteration', function (i) { return typeOf(i) === 'iteration'; }],
     ['winner', 'Winner uploads', function (i) { return typeOf(i) === 'winner'; }],
     ['launch', 'Dossiers, playbooks & listicles', function (i) { return ['dossier', 'playbook', 'listicle'].indexOf(typeOf(i)) >= 0; }]
@@ -1056,20 +1056,20 @@ SCREENS.home = function () {
 /* ---------- How it works ---------- */
 SCREENS.how = function () {
   const route5 = [
-    ['Deep research', 'Know the audience: their fears, words and what they’ve tried.'],
-    ['Shocking angles', 'Turn the research into scary, specific angles. You pick.'],
+    ['Shocking angles', 'Start from a mechanism, a buyer or a benefit. You pick the strongest angles.'],
+    ['Deep research', 'Go deep on the people your picked angle hits: their fears, words and what they’ve tried.'],
     ['Write a script', 'One script per angle on a proven engine. Approve the plan first.'],
     ['Feedback rounds', 'High-level, then line by line, on the task page.'],
     ['Your final', 'Mark it final so the system learns. When it wins, Add a winner.']
   ];
   const exs = S.data.examples;
   return [
-    header('How it works', 'The order our strongest scripts were made in, and what each task is for. Every example below is a real request and a real output.'),
+    header('How it works', 'The order we recommend, and what each task is for. Every example below is a real request and a real output.'),
     h('div', { class: 'card' }, h('h3', {}, 'The route to a strong script'),
       h('div', { class: 'route' }, route5.map(function (r, i) {
         return h('div', { class: 'tile' }, h('div', { class: 'step' }, 'STEP ' + (i + 1)), h('h4', {}, r[0]), h('div', { class: 'hint' }, r[1]));
       })),
-      h('div', { class: 'hint' }, 'Skip a step when you already have it (an angle, or research that’s already saved).')),
+      h('div', { class: 'hint' }, 'Brand-new product? Start with a Product launch dossier. Brand-new audience? Start with Persona research. Skip Deep research when that audience is already researched.')),
     FORM_TYPES.map(function (t) {
       const e = exs[t.key]; if (!e) return null;
       return h('div', { class: 'card' },
@@ -1312,7 +1312,7 @@ SCREENS.angles = function () {
       fields: [['Product', st.product], ['What are you starting from?', q[0]], [q[1], st['q_' + st.from]], ['The bar to beat', bench.join(' · ')], ['Other angles you liked', st.liked], [MINE, 'yes (always)']] };
   }
   return [
-    header('Shocking angles', 'Turns a mechanism, a buyer or a benefit into scary, number-led ad angles. You pick the best; they become fact-checked hook cards ready for Write a script.'),
+    header('Shocking angles', 'Step 1 for most scripts. Turns a mechanism, a buyer or a benefit into scary, number-led ad angles. You pick the best; they become fact-checked hook cards, ready for Deep research or straight into Write a script.'),
     h('div', { class: 'card' },
       field('Product', productSelect(st), { req: true }),
       h('h4', {}, 'What are you starting from? ', reqMark()),
@@ -1331,21 +1331,25 @@ SCREENS.angles = function () {
 
 /* ---------- Deep research ---------- */
 SCREENS.deep = function () {
-  const st = form('deep', {});
+  const st = form('deep', { angleK: 'shocking angles' });
   const G = 'The group or problem, in one line';
   const core = ex('deep').coreQuestions || [];
   function collect() {
     const missing = [];
     if (!st.product) missing.push('the product');
     if (!(st.group || '').trim()) missing.push('the group or problem');
-    return { missing: missing, short: st.group, files: [], fields: [['Product', st.product], [G, st.group], ['Extra questions', st.extra]] };
+    const aim = (S.data.index || []).filter(function (r) { return st.angle.indexOf(r.path) >= 0; }).map(function (r) { return r.name; }).join(' · ');
+    return { missing: missing, short: st.group, files: st.angle.slice(), fields: [['Product', st.product], [G, st.group], ['Aim the research at this angle', aim ? aim + ' (cards attached: research the people this angle hits, in their words)' : ''], ['Extra questions', st.extra]] };
   }
   return [
-    header('Deep research', 'Our benchmark research treatment for any group or problem: Reddit threads, reviews, studies and the ads they see, answering our five core questions. Saved for every future task.'),
+    header('Deep research', 'Our benchmark research treatment for any group or problem: Reddit threads, reviews, studies and the ads they see, answering our five core questions. Best aimed at an angle you picked in Shocking angles. Saved for every future task.'),
     h('div', { class: 'card' },
       field('Product', productSelect(st), { req: true }),
-      field(G, input(st, 'group', { placeholder: 'Who you want to understand' }), { req: true }),
+      field(G, input(st, 'group', { placeholder: 'Who you want to understand, e.g. the people your angle hits' }), { req: true }),
       examples(exField('deep', G)),
+      h('div', { class: 'tile' }, h('h4', {}, 'Start from a picked angle ', h('span', { class: 'opt' }, '(optional)')),
+        h('div', { class: 'hint' }, 'Pick the angle cards from a Shocking angles task and the research is aimed at the people that angle hits.'),
+        researchPicker(st, 'angle', 'Search saved angles…')),
       h('div', { class: 'tile' }, h('h4', {}, 'The five core questions (always answered)'),
         core.length ? h('details', { class: 'ex' }, h('summary', {}, 'Show the five questions'),
           h('blockquote', {}, core.map(function (c, i) { return [i ? h('br') : null, (i + 1) + '. ' + c]; }))) : h('div', { class: 'hint' }, '(not loaded)')),
