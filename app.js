@@ -16,12 +16,12 @@ const APP = 'AL Copy Chief';
 const TYPES = [
   { key: 'angles', name: 'Shocking angles', group: 'RESEARCH' },
   { key: 'deep', name: 'Deep research', group: 'RESEARCH' },
-  { key: 'persona', name: 'Persona research', group: 'RESEARCH' },
   { key: 'script', name: 'Write a script', group: 'SCRIPTING' },
   { key: 'iteration', name: 'Script iteration analysis', group: 'ANALYSIS & ITERATIONS' },
   { key: 'winner', name: 'Add a winner', group: 'ANALYSIS & ITERATIONS' },
   { key: 'dossier', name: 'Product launch dossier', group: 'OTHERS' },
   { key: 'playbook', name: 'Product launch playbook', group: 'OTHERS' },
+  { key: 'persona', name: 'Persona research', group: 'OTHERS' },
   { key: 'listicle', name: 'Listicle copy expansion', group: 'OTHERS' },
   { key: 'context', name: 'Context uploads', group: 'OTHERS' },
   { key: 'promote', name: 'Promotion', group: 'ME', ownerOnly: true }
@@ -736,10 +736,10 @@ function shell(content) {
   const n = needsYouCount();
   const groups = [
     ['', [['home', 'Task overview', n ? n + ' need you' : ''], ['how', 'How it works']]],
-    ['RESEARCH', [['angles', 'Shocking angles'], ['deep', 'Deep research'], ['persona', 'Persona research']]],
+    ['RESEARCH', [['angles', 'Shocking angles'], ['deep', 'Deep research']]],
     ['SCRIPTING', [['script', 'Write a script']]],
     ['ANALYSIS & ITERATIONS', [['iteration', 'Script iteration analysis'], ['winner', 'Add a winner']]],
-    ['OTHERS', [['dossier', 'Product launch dossier'], ['playbook', 'Product launch playbook'], ['listicle', 'Listicle copy expansion'], ['context', 'Context uploads']]],
+    ['OTHERS', [['dossier', 'Product launch dossier'], ['playbook', 'Product launch playbook'], ['persona', 'Persona research'], ['listicle', 'Listicle copy expansion'], ['context', 'Context uploads']]],
     ['ME', [['profile', 'My profile']].concat(isOwner() ? [['team', 'Team learnings']] : []).concat(S.worker && S.role === 'admin' ? [['people', 'Team & access']] : [])]
   ];
   const nav = h('nav', { class: 'nav' + (S.navOpen ? ' open' : ''), 'aria-label': 'Sections' },
@@ -999,9 +999,9 @@ SCREENS.home = function () {
     ['scripts', 'Scripts', function (i) { return typeOf(i) === 'script'; }],
     ['angles', 'Shocking angles', function (i) { return typeOf(i) === 'angles'; }],
     ['deep', 'Deep research', function (i) { return typeOf(i) === 'deep'; }],
-    ['persona', 'Persona research', function (i) { return typeOf(i) === 'persona'; }],
     ['iteration', 'Script iteration', function (i) { return typeOf(i) === 'iteration'; }],
     ['winner', 'Winner uploads', function (i) { return typeOf(i) === 'winner'; }],
+    ['persona', 'Persona research', function (i) { return typeOf(i) === 'persona'; }],
     ['launch', 'Dossiers, playbooks & listicles', function (i) { return ['dossier', 'playbook', 'listicle'].indexOf(typeOf(i)) >= 0; }]
   ];
   const cur = S.homeFilter || 'all';
