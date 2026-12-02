@@ -831,9 +831,13 @@ async function startSession() {
   const r = await api('GET', repoPath(''));
   if (u.role) { S.role = u.role; S.email = u.email || ''; }
   S.login = u.login; S.name = u.name || u.login; S.branch = r.default_branch || 'main';
+  if (S.worker) { try { setNames((await teamApi('GET')).members); } catch (e) { } }
   await loadData();
   await refreshTasks();
 }
+// Who column: show the person's name from the Team page, not their profile id (Josh 2026-12-02)
+function setNames(members) { S.names = {}; (members || []).forEach(function (m) { if (m.profile) S.names[m.profile] = m.name || m.profile; }); }
+function whoName(i) { const l = i && i.user ? i.user.login : ''; return (S.names && S.names[l]) || l; }
 function signOut() {
   if (DEMO) { location.href = location.pathname; return; }
   if (S.worker) { location.href = '/cdn-cgi/access/logout'; return; }
@@ -1038,7 +1042,7 @@ SCREENS.home = function () {
         h('td', { class: 'taskcell' }, h('a', { href: '#task/' + i.number, class: 'b' }, taskName(i)), h('div', { style: 'margin-top:8px' }, h('button', { class: st === 'needs-you' || st === 'ready' ? 'btn sm' : 'btn2 sm', type: 'button', onclick: open }, lead, h('span', { class: 'sr-only' }, ' ' + i.title)))),
         h('td', {}, pill(st, statusText(i)), labelNames(i).indexOf('needs-admin') >= 0 || labelNames(i).indexOf('flagged') >= 0 ? h('div', { style: 'margin-top:6px' }, h('span', { class: 'pill red' }, labelNames(i).indexOf('flagged') >= 0 ? 'Flagged to an admin' : 'Needs an admin')) : null, typeOf(i) === 'script' && finalCuts(treeJob(i.number) || []).length && st !== 'done' ? h('div', { style: 'margin-top:6px' }, h('span', { class: 'pill orange' }, st === 'needs-you' ? 'Final · questions for you' : 'Final · being updated')) : null),
         h('td', { class: 'latestcell' }, latestCell(i)),
-        h('td', {}, t ? t.name : '—'), h('td', {}, i.user ? i.user.login : ''),
+        h('td', {}, t ? t.name : '—'), h('td', {}, whoName(i)),
         h('td', { class: 'actions' },
           h('button', { class: 'btn2 sm', type: 'button', onclick: function () { archiveTask(i); } }, 'Archive', h('span', { class: 'sr-only' }, ' ' + i.title))));
     })))) ];
@@ -1821,7 +1825,7 @@ SCREENS.people = function () {
   const box = h('div', { class: 'stack' }, h('div', { class: 'empty' }, 'Loading the team…'));
   const note = h('div', { class: 'gate', hidden: true, role: 'status' });
   function say(text, err) { note.hidden = false; note.className = 'gate' + (err ? ' err' : ''); note.replaceChildren(text); }
-  function draw(t) {
+  function draw(t) { setNames(t.members);
     const rows = t.members.map(function (m) {
       const self = m.email === S.email;
       const role = h('select', { class: 'in sm', disabled: self, 'aria-label': 'Role for ' + m.email, onchange: function () { act({ action: 'role', email: m.email, role: role.value }, (role.value === 'admin' ? 'Made ' : 'Made ') + m.email + ' ' + (role.value === 'admin' ? 'an admin.' : 'a user.')); } },
@@ -1872,7 +1876,7 @@ SCREENS.people = function () {
       h('span', { class: 'hint' }, 'User: runs every kind of task; what the system learns from them goes into their own profile, and an admin promotes the good parts. ',
         h('span', { class: 'b' }, 'Admin:'), ' also invites and removes people and promotes learnings, and their own learnings go straight into the shared system (like yours).')),
     h('div', { class: 'wrap-row' }, btn), invited);
-  (async function () { try { draw(await teamApi('GET')); } catch (e) { box.replaceChildren(h('div', { class: 'gate err' }, errText(e))); } })();
+  (async function () { try { const t0 = await teamApi('GET'); setNames(t0.members); draw(t0); } catch (e) { box.replaceChildren(h('div', { class: 'gate err' }, errText(e))); } })();
   return [header('Team & access', 'Who can sign in to Copy Chief. Invited people sign in with their work email and a one-time code; nobody needs a GitHub account or token.'), note, form, box];
 };
 
@@ -2268,7 +2272,7 @@ function taskView(t) {
   // a proposal that came as a full new version (Draft 2+ or a feedback round) is shown in full, OK box after it
   const proposal = s === 'needs-you' && (d.k > 1 || d.round > 0) && (d.docx.length || d.md.length);
   return [
-    h('div', { class: 'head' }, crumbs, titleBlock(t), h('div', { class: 'hint lead' }, pill(s, statusText(i)), ' · started by ' + (i.user ? i.user.login : '?') + ' · #' + i.number)),
+    h('div', { class: 'head' }, crumbs, titleBlock(t), h('div', { class: 'hint lead' }, pill(s, statusText(i)), ' · started by ' + (whoName(i) || '?') + ' · #' + i.number)),
     statusNote(t),
     s !== 'needs-you' ? questionsCard(t) : null,
     s === 'needs-you' && !proposal ? planCard(t) : null,
@@ -2293,7 +2297,7 @@ function scriptTaskView(t, crumbs) {
   else if (f.Engine) sub.push(f.Engine);
   if (first && first.messenger) sub.push(first.messenger); else if (f['Who says it']) sub.push(f['Who says it']);
   if (first && first.words) sub.push(first.words + ' words');
-  sub.push('started by ' + (i.user ? i.user.login : '?'));
+  sub.push('started by ' + (whoName(i) || '?'));
   const out = [h('div', { class: 'head' }, crumbs, titleBlock(t), h('div', { class: 'hint lead' }, pill(s, statusText(i)), ' · ' + sub.join(' · ')))];
   out.push(statusNote(t));
   if (s !== 'needs-you') out.push(questionsCard(t));
