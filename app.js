@@ -1182,7 +1182,7 @@ function uploader(st, key, text, o) {
 function allStoredOrPending(st) { let out = []; Object.keys(st._uploads).forEach(function (k) { out = out.concat(st._uploads[k].filter(function (u) { return u.state !== 'failed'; }).map(function (u) { return u.path; })); }); return out; }
 
 /* search over RESEARCH-INDEX.json + checkboxes */
-function researchPicker(st, key, placeholder) {
+function researchPicker(st, key, placeholder, onlyKind) {
   st[key] = st[key] || [];
   const q = h('input', { class: 'in', placeholder: placeholder, 'aria-label': 'Search saved research', value: st[key + 'Q'] || '' });
   const list = h('div', { class: 'stack-sm' });
@@ -1205,7 +1205,7 @@ function researchPicker(st, key, placeholder) {
     const sel = idx.filter(function (r) { return st[key].indexOf(r.path) >= 0; });
     const hits = idx.filter(function (r) {
       if (st[key].indexOf(r.path) >= 0) return false;
-      if (kf && r.kind !== kf) return false;
+      if (onlyKind ? r.kind !== onlyKind : (kf && r.kind !== kf)) return false;
       const hay = (r.name + ' ' + r.kind + ' ' + r.product + ' ' + r.path).toLowerCase();
       return words.every(function (w) { return hay.indexOf(w) >= 0; });
     }).sort(function (a, b) { return ((b.product === prod) - (a.product === prod)) || String(b.date).localeCompare(String(a.date)); });
@@ -1219,8 +1219,8 @@ function researchPicker(st, key, placeholder) {
     note.textContent = !idx.length ? 'No saved research loaded.' : hits.length > shown.length ? 'Showing ' + shown.length + ' of ' + hits.length + '. Type to narrow the list.' : (hits.length ? '' : 'Nothing matches.') + (sel.length ? ' ' + sel.length + ' picked.' : '');
   }
   q.addEventListener('input', function () { st[key + 'Q'] = q.value; draw(); });
-  drawKinds(); draw();
-  return [kindRow, q, list, note];
+  if (!onlyKind) drawKinds(); draw();
+  return [onlyKind ? null : kindRow, q, list, note];
 }
 
 /* the submit footer + "Missing before you can submit" check */
@@ -1331,7 +1331,7 @@ SCREENS.angles = function () {
 
 /* ---------- Deep research ---------- */
 SCREENS.deep = function () {
-  const st = form('deep', { angleK: 'shocking angles' });
+  const st = form('deep', {});
   const G = 'The group or problem, in one line';
   const core = ex('deep').coreQuestions || [];
   function collect() {
@@ -1339,7 +1339,7 @@ SCREENS.deep = function () {
     if (!st.product) missing.push('the product');
     if (!(st.group || '').trim()) missing.push('the group or problem');
     const aim = (S.data.index || []).filter(function (r) { return st.angle.indexOf(r.path) >= 0; }).map(function (r) { return r.name; }).join(' · ');
-    return { missing: missing, short: st.group, files: st.angle.slice(), fields: [['Product', st.product], [G, st.group], ['Aim the research at this angle', aim ? aim + ' (cards attached: research the people this angle hits, in their words)' : ''], ['Extra questions', st.extra]] };
+    return { missing: missing, short: st.group, files: st.angle.slice(), fields: [['Product', st.product], [G, st.group], ['Aim the research at this angle', aim ? aim + ' (cards attached: research the people this angle hits, in their words)' : ''], ['Which angle in the doc (research only this one)', aim ? (st.angleWhich || '').trim() : ''], ['Extra questions', st.extra]] };
   }
   return [
     header('Deep research', 'Our benchmark research treatment for any group or problem: Reddit threads, reviews, studies and the ads they see, answering our five core questions. Best aimed at an angle you picked in Shocking angles. Saved for every future task.'),
@@ -1349,7 +1349,8 @@ SCREENS.deep = function () {
       examples(exField('deep', G)),
       h('div', { class: 'tile' }, h('h4', {}, 'Start from a picked angle ', h('span', { class: 'opt' }, '(optional)')),
         h('div', { class: 'hint' }, 'Pick the angle cards from a Shocking angles task and the research is aimed at the people that angle hits.'),
-        researchPicker(st, 'angle', 'Search saved angles…')),
+        researchPicker(st, 'angle', 'Search saved Shocking angles…', 'shocking angles'),
+        field('Which angle in the doc', input(st, 'angleWhich', { placeholder: 'e.g. "Angle 3: the GLP-1 muscle-loss bill", or the headline' }), { opt: '(optional)', hint: 'One angle per research task. Leave empty only if the doc has just one angle.' })),
       h('div', { class: 'tile' }, h('h4', {}, 'The five core questions (always answered)'),
         core.length ? h('details', { class: 'ex' }, h('summary', {}, 'Show the five questions'),
           h('blockquote', {}, core.map(function (c, i) { return [i ? h('br') : null, (i + 1) + '. ' + c]; }))) : h('div', { class: 'hint' }, '(not loaded)')),
